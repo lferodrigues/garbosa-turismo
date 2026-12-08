@@ -2,7 +2,9 @@
 //  - excluir o pedido (só sem pagamento; cancelado/expirado só sai da lista);
 //  - 2ª via de uma parcela em aberto (Pix copia e cola + QR Code, boleto e linha digitável; vencida ganha vencimento novo);
 //  - acrescentar ou tirar opcionais. Sem pagamento, a cobrança é refeita no Asaas com o total novo.
-//    Com pagamento, só dá para acrescentar: a diferença vira uma cobrança extra (o cliente escolhe Pix, boleto ou cartão).
+//    Com pagamento, o cliente só acrescenta: a diferença vira uma cobrança extra (Pix, boleto ou cartão).
+// A agência (Financeiro do sistema) também altera opcionais: com pagamento ela pode tirar, e a diferença é descontada
+// das parcelas em aberto no Asaas; o que não couber fica "a devolver" (estorno pelo Asaas).
 import { db } from "./firebase.js";
 import { ErroUsuario } from "./http.js";
 import { asaas, criarCobranca } from "./asaas.js";
@@ -116,19 +118,78 @@ async function travar(caminho) {
 }
 
 /**
+ * Viajante acrescenta/tira opcionais na Área do cliente.
  * escolhas = { vid: [ids dos opcionais] } — viajante que não vier continua como está.
  * Devolve { ok, totalCent, deltaCent, refeita, cobranca: { url, valorCent } | null }
  */
 export async function editarOpcionais(uid, pedidoId, escolhas) {
   const info = await pedidoDaConta(uid, pedidoId);
-  const { own, exId, ped } = info;
+  const ex = await excursaoDe(info.own, info.exId);
+  const acoes = acoesDoPedido(info.ped, ex);
+  if (!acoes.editar) throw new ErroUsuario(`Não dá para alterar os opcionais desta compra. ${acoes.motivoEditar}`.trim(), 409);
+  return alterarOpcionais(info, ex, escolhas, { agencia: false, quem: "cliente" });
+}
+
+/** A agência (dono, colaborador ou admin) altera os opcionais de uma compra online, pelo Financeiro do sistema */
+export async function editarOpcionaisAgencia(info, ex, escolhas, quem) {
+  if (!ATIVOS.has(info.ped.status)) throw new ErroUsuario("Esta compra está encerrada (cancelada ou expirada).", 409);
+  return alterarOpcionais(info, ex, escolhas, { agencia: true, quem });
+}
+
+const ABERTA = new Set(["PENDING", "OVERDUE", "AWAITING_RISK_ANALYSIS"]);
+/**
+ * Tira reduzirCent das cobranças ainda não pagas: primeiro as extras, depois as parcelas da última para a primeira.
+ * Cada uma diminui (sem ficar abaixo do mínimo) ou é apagada. O que não couber volta como "sobra" (a devolver).
+ * Devolve { feitos: [{ id, de, para | apagada, extra }], sobraCent, desfazer }
+ */
+async function descontarDasAbertas(ped, reduzirCent) {
+  const { lista } = await cobrancasDoPedido(ped);
+  const extras = ped.asaas?.extras || {};
+  const abertas = lista.filter((x) => ABERTA.has(x.status))
+    .sort((a, b) => Number(!!extras[b.id]) - Number(!!extras[a.id]) || (b.installmentNumber || 1) - (a.installmentNumber || 1));
+  const min = R.MIN_PARCELA * 100;
+  // a cobrança principal sem parcelamento nunca é apagada inteira (o pedido ficaria sem cobrança)
+  const unica = (x) => !extras[x.id] && !ped.asaas?.installment;
+  const feitos = [];
+  let falta = reduzirCent;
+  try {
+    for (const x of abertas) {
+      if (falta <= 0) break;
+      const v = R.centavos(x.value);
+      if (falta >= v && !unica(x)) {
+        await asaas("DELETE", `/payments/${x.id}`);
+        feitos.push({ id: x.id, de: v, apagada: true, extra: !!extras[x.id], x });
+        falta -= v;
+      } else if (v - falta >= min) {
+        await asaas("PUT", `/payments/${x.id}`, { billingType: x.billingType, value: R.reais(v - falta), dueDate: x.dueDate });
+        feitos.push({ id: x.id, de: v, para: v - falta, extra: !!extras[x.id], x });
+        falta = 0;
+      } else if (v > min) {
+        // não dá para tirar tudo desta sem ficar abaixo do mínimo: tira o que dá e segue para a próxima
+        await asaas("PUT", `/payments/${x.id}`, { billingType: x.billingType, value: R.reais(min), dueDate: x.dueDate });
+        feitos.push({ id: x.id, de: v, para: min, extra: !!extras[x.id], x });
+        falta -= v - min;
+      }
+    }
+  } catch (e) { await desfazerAjustes(feitos); throw e; }
+  return { feitos, sobraCent: Math.max(0, falta), desfazer: () => desfazerAjustes(feitos) };
+}
+async function desfazerAjustes(feitos) {
+  for (const f of [...feitos].reverse()) {
+    try {
+      if (f.apagada) await asaas("POST", `/payments/${f.id}/restore`);
+      else await asaas("PUT", `/payments/${f.id}`, { billingType: f.x.billingType, value: R.reais(f.de), dueDate: f.x.dueDate });
+    } catch (e) { console.warn("desfazer ajuste Asaas", f.id, e.message); }
+  }
+}
+
+async function alterarOpcionais(info, ex, escolhas, { agencia, quem }) {
+  const { pedidoId, own, exId, ped } = info;
   const d = await db();
   const base = `pedidos/${own}/${exId}/${pedidoId}`;
-  const ex = await excursaoDe(own, exId);
-  const acoes = acoesDoPedido(ped, ex);
-  if (!acoes.editar) throw new ErroUsuario(`Não dá para alterar os opcionais desta compra. ${acoes.motivoEditar}`.trim(), 409);
   if (!escolhas || typeof escolhas !== "object") throw new ErroUsuario("Escolha os opcionais de cada viajante.");
   if (!ped.asaas?.customer) throw new ErroUsuario("Esta compra não tem cobrança no Asaas. Fale com a agência.", 409);
+  const pagou = (ped.recebidoCent || 0) > 0 || ped.status !== "aguardando";
 
   await travar(`${base}/editando`);
   try {
@@ -155,26 +216,32 @@ export async function editarOpcionais(uid, pedidoId, escolhas) {
       deltaCent += delta;
     }
     if (!mudancas.length) throw new ErroUsuario("Nenhum opcional foi alterado.");
-    if (acoes.soAcrescentar && mudancas.some((m) => m.rem.length)) {
+    if (!agencia && pagou && mudancas.some((m) => m.rem.length)) {
       throw new ErroUsuario("Esta compra já tem pagamento: por aqui só dá para acrescentar opcionais. Para tirar algum, fale com a agência.", 409);
     }
 
     const totalCent = (ped.totalCent || 0) + deltaCent;
+    const min = R.MIN_PARCELA * 100;
     const hoje = R.hojeBR();
     const nomes = Object.values(ped.viajantes || {}).map((v) => String(v.nome || "").split(" ")[0]).join(", ");
     const upd = { [`${base}/totalCent`]: totalCent };
-    let refeita = false, cobranca = null, desfazerAsaas = null, apagarAnterior = null;
+    let refeita = false, cobranca = null, desfazerAsaas = null, apagarAnterior = null, ajustes = null, aDevolverCent = 0;
 
-    if (!acoes.soAcrescentar && deltaCent !== 0) {
-      /* ---- sem pagamento: refaz a cobrança com o total novo ---- */
+    // sem pagamento: a cobrança é refeita com o total novo (se ainda der para cobrar na mesma forma)
+    let refazer = null;
+    if (!pagou && deltaCent !== 0) {
       const { lista } = await cobrancasDoPedido(ped);
       if (lista.some((x) => PAGA.has(x.status))) throw new ErroUsuario("Um pagamento desta compra acabou de ser confirmado. Atualize a página e tente de novo.", 409);
-      if (totalCent < R.MIN_PARCELA * 100) throw new ErroUsuario("O valor da compra ficaria menor que o mínimo aceito para pagamento online (R$ 5,00).");
+      if (totalCent < min) throw new ErroUsuario("O valor da compra ficaria menor que o mínimo aceito para pagamento online (R$ 5,00).");
       const opcoes = R.opcoesPagamento(ex.venda, ex.dataSaida, totalCent, hoje);
+      if (opcoes[ped.forma]) refazer = opcoes;
+      else if (!agencia) throw new ErroUsuario(`Não dá mais para refazer a cobrança em ${R.FORMAS[ped.forma] || "esta forma"} (a excursão está perto). Fale com a agência.`, 409);
+    }
+
+    if (refazer) {
       const forma = ped.forma;
-      if (!opcoes[forma]) throw new ErroUsuario(`Não dá mais para refazer a cobrança em ${R.FORMAS[forma] || "esta forma"} (a excursão está perto). Fale com a agência.`, 409);
-      const parcelas = Math.min(Math.max(1, ped.parcelas || 1), opcoes[forma]);
-      const vencimento = forma === "BOLETO" ? opcoes.primeiroVencimento : R.somarDias(hoje, 1);
+      const parcelas = Math.min(Math.max(1, ped.parcelas || 1), refazer[forma]);
+      const vencimento = forma === "BOLETO" ? refazer.primeiroVencimento : R.somarDias(hoje, 1);
       const pg = await criarCobranca({
         customer: ped.asaas.customer, billingType: forma, dueDate: vencimento, externalReference: pedidoId,
         description: `${ex.destino || ped.excursao?.destino || "Excursão"} — saída ${R.fData(ex.dataSaida)}${ped.excursao?.agencia ? ` · ${ped.excursao.agencia}` : ""} · ${Object.keys(ped.viajantes || {}).length} viajante(s): ${nomes}${ped.cupom ? ` · cupom ${ped.cupom}` : ""} · alterada`.slice(0, 480),
@@ -195,9 +262,8 @@ export async function editarOpcionais(uid, pedidoId, escolhas) {
       for (const m of mudancas) upd[`viajantes/${own}/${exId}/${m.vid}/formaPagamento`] = formaTxt;
       refeita = true;
       cobranca = { url: pg.invoiceUrl, valorCent: totalCent, parcelas };
-    } else if (acoes.soAcrescentar && deltaCent > 0) {
-      /* ---- já pagou algo: a diferença vira uma cobrança extra ---- */
-      if (deltaCent < R.MIN_PARCELA * 100) throw new ErroUsuario("A diferença fica abaixo do mínimo para cobrança online (R$ 5,00). Fale com a agência para incluir.");
+    } else if (deltaCent >= min) {
+      /* ---- já pagou algo (ou não dá para refazer): a diferença vira uma cobrança extra ---- */
       const limite = ex.dataSaida ? R.somarDias(ex.dataSaida, -1) : R.somarDias(hoje, 3);
       const cand = [R.somarDias(hoje, 3), limite].sort()[0];   // até 3 dias, sem passar da véspera da saída
       const vencimento = cand < hoje ? hoje : cand;
@@ -208,13 +274,37 @@ export async function editarOpcionais(uid, pedidoId, escolhas) {
       }, pedidoId);
       desfazerAsaas = () => asaas("DELETE", `/payments/${pg.id}`);
       upd[`${base}/asaas/extras/${pg.id}`] = { valorCent: deltaCent, vencimento, invoiceUrl: pg.invoiceUrl || "", titulos: titulos.join(", ").slice(0, 200), criadoEm: Date.now() };
-      if (ped.status === "pago") {
-        upd[`${base}/status`] = "parcial";
+      cobranca = { url: pg.invoiceUrl, valorCent: deltaCent, parcelas: 1 };
+    } else if (deltaCent > 0) {
+      /* ---- acréscimo abaixo do mínimo de uma cobrança: soma numa parcela em aberto ---- */
+      const { lista } = await cobrancasDoPedido(ped);
+      const x = lista.filter((c) => ABERTA.has(c.status)).sort((a, b) => (b.installmentNumber || 1) - (a.installmentNumber || 1))[0];
+      if (!x) throw new ErroUsuario("A diferença fica abaixo do mínimo para cobrança online (R$ 5,00) e não há parcela em aberto para somar. Fale com a agência para incluir.");
+      const de = R.centavos(x.value);
+      await asaas("PUT", `/payments/${x.id}`, { billingType: x.billingType, value: R.reais(de + deltaCent), dueDate: x.dueDate });
+      desfazerAsaas = () => asaas("PUT", `/payments/${x.id}`, { billingType: x.billingType, value: R.reais(de), dueDate: x.dueDate });
+      if (ped.asaas?.extras?.[x.id]) upd[`${base}/asaas/extras/${x.id}/valorCent`] = de + deltaCent;
+      cobranca = { url: x.invoiceUrl || "", valorCent: deltaCent, parcelas: 1, somada: true };
+    } else if (deltaCent < 0) {
+      /* ---- só a agência chega aqui: desconta das parcelas em aberto; o que não couber fica a devolver ---- */
+      ajustes = await descontarDasAbertas(ped, -deltaCent);
+      desfazerAsaas = ajustes.desfazer;
+      for (const f of ajustes.feitos.filter((x) => x.extra)) {
+        upd[`${base}/asaas/extras/${f.id}`] = f.apagada ? null : { ...ped.asaas.extras[f.id], valorCent: f.para };
+      }
+      aDevolverCent = ajustes.sobraCent;
+      if (aDevolverCent) upd[`${base}/aDevolverCent`] = (ped.aDevolverCent || 0) + aDevolverCent;
+    }
+
+    // situação: com algo pago, "pago" quando o recebido cobre o total novo; senão "pagando"
+    if (pagou && ped.status !== "aguardando") {
+      const status = (ped.recebidoCent || 0) >= totalCent ? "pago" : "parcial";
+      if (status !== ped.status) {
+        upd[`${base}/status`] = status;
         for (const vid of Object.keys(ped.viajantes || {})) {
-          if ((await d.ref(`viajantes/${own}/${exId}/${vid}/nome`).get()).exists()) upd[`viajantes/${own}/${exId}/${vid}/statusVenda`] = "parcial";
+          if ((await d.ref(`viajantes/${own}/${exId}/${vid}/nome`).get()).exists()) upd[`viajantes/${own}/${exId}/${vid}/statusVenda`] = status;
         }
       }
-      cobranca = { url: pg.invoiceUrl, valorCent: deltaCent, parcelas: 1 };
     }
 
     for (const m of mudancas) {
@@ -228,11 +318,9 @@ export async function editarOpcionais(uid, pedidoId, escolhas) {
       });
       if (m.idx >= 0) upd[`${base}/dados/${m.idx}/opcionais`] = Object.keys(m.novo);
     }
+    const texto = mudancas.map((m) => `${String(m.pv.nome || "").split(" ")[0]}: ${[...m.add.map((t) => `+ ${t}`), ...m.rem.map((t) => `− ${t}`)].join(", ")}`).join(" · ").slice(0, 300);
     const k = d.ref(`${base}/edicoes`).push().key;
-    upd[`${base}/edicoes/${k}`] = {
-      em: Date.now(), por: "cliente", deltaCent, totalCent, refeita,
-      texto: mudancas.map((m) => `${String(m.pv.nome || "").split(" ")[0]}: ${[...m.add.map((t) => `+ ${t}`), ...m.rem.map((t) => `− ${t}`)].join(", ")}`).join(" · ").slice(0, 300)
-    };
+    upd[`${base}/edicoes/${k}`] = { em: Date.now(), por: agencia ? "agencia" : "cliente", quem: String(quem || "").slice(0, 80), deltaCent, totalCent, refeita, ...(aDevolverCent ? { aDevolverCent } : {}), texto };
 
     try { await d.ref().update(upd); }
     catch (e) { if (desfazerAsaas) await desfazerAsaas().catch(() => {}); throw e; }
@@ -258,9 +346,14 @@ export async function editarOpcionais(uid, pedidoId, escolhas) {
       }
     }
 
-    await notificar(own, ex, exId, { tipo: "venda", titulo: "Cliente alterou os opcionais",
-      texto: `${ped.titular?.nome} (pedido #${pedidoId.slice(-6).toUpperCase()}): ${upd[`${base}/edicoes/${k}`].texto}. Total ${R.brl(ped.totalCent || 0)} → ${R.brl(totalCent)}${refeita ? " (cobrança refeita no Asaas)" : cobranca ? ` (cobrança extra de ${R.brl(cobranca.valorCent)})` : ""}.`.slice(0, 300) });
-    return { ok: true, totalCent, deltaCent, refeita, cobranca };
+    const resumoAsaas = refeita ? " (cobrança refeita no Asaas)"
+      : cobranca?.somada ? ` (somado ${R.brl(cobranca.valorCent)} numa parcela em aberto)`
+      : cobranca ? ` (cobrança extra de ${R.brl(cobranca.valorCent)})`
+      : ajustes?.feitos.length ? " (descontado das parcelas em aberto)" : "";
+    await notificar(own, ex, exId, { tipo: "venda", titulo: agencia ? "Opcionais alterados no sistema" : "Cliente alterou os opcionais",
+      texto: `${agencia ? `${quem} · ` : ""}${ped.titular?.nome} (pedido #${pedidoId.slice(-6).toUpperCase()}): ${texto}. Total ${R.brl(ped.totalCent || 0)} → ${R.brl(totalCent)}${resumoAsaas}.${aDevolverCent ? ` Devolver ${R.brl(aDevolverCent)} pelo Asaas (estorno).` : ""}`.slice(0, 300) });
+    return { ok: true, totalCent, deltaCent, refeita, cobranca, aDevolverCent,
+      ajustes: (ajustes?.feitos || []).map((f) => ({ id: f.id, deCent: f.de, paraCent: f.apagada ? 0 : f.para, apagada: !!f.apagada })) };
   } finally {
     await d.ref(`${base}/editando`).set(null).catch(() => {});
   }

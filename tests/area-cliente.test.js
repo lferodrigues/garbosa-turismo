@@ -8,13 +8,14 @@ import { usarFetch } from "../api/_lib/asaas.js";
 import pedido from "../api/pedido.js";
 import minhas from "../api/minhas-viagens.js";
 import webhook from "../api/asaas-webhook.js";
+import agencia from "../api/pedido-cancelar.js";
 import { somarDias, hojeBR } from "../sistema/js/venda-regras.js";
 
 process.env.ASAAS_API_KEY = "teste";
 process.env.ASAAS_WEBHOOK_TOKEN = "token-do-webhook-com-mais-de-32-caracteres";
 const OWN = "uidAgencia", EX = "exTeste123";
 const SAIDA = somarDias(hojeBR(), 150);
-let db, pagamentos, parcelamentos, chamadas, seq, falharDelete;
+let db, pagamentos, parcelamentos, chamadas, seq, falharDelete, falharPutEm;
 
 beforeEach(() => {
   db = criarDb({
@@ -27,8 +28,8 @@ beforeEach(() => {
     } } },
     clientes: { cli1: { nome: "Pessoa A Silva", cpf: pessoa(0).cpf, email: "p0@ex.com" }, cli2: { nome: "Outra", cpf: pessoa(5).cpf } }
   });
-  usarFalsos({ db, auth: { verifyIdToken: async (t) => (t === "tok-cli" ? { uid: "cli1" } : t === "tok-cli2" ? { uid: "cli2" } : Promise.reject(new Error("x"))) } });
-  pagamentos = {}; parcelamentos = {}; chamadas = []; seq = 0; falharDelete = false;
+  usarFalsos({ db, auth: { verifyIdToken: async (t) => (t === "tok-cli" ? { uid: "cli1" } : t === "tok-cli2" ? { uid: "cli2" } : t === "tok-dono" ? { uid: OWN, name: "Igor" } : Promise.reject(new Error("x"))) } });
+  pagamentos = {}; parcelamentos = {}; chamadas = []; seq = 0; falharDelete = false; falharPutEm = null;
   usarFetch(async (url, op) => {
     const corpo = op.body ? JSON.parse(op.body) : null;
     const caminho = url.replace(/^https:\/\/[^/]+\/v3/, "");
@@ -58,13 +59,14 @@ beforeEach(() => {
       return ok({ deleted: true });
     }
     if ((m = caminho.match(/^\/payments\/(\w+)\/identificationField$/))) return ok({ identificationField: `23790.${m[1]}` });
+    if ((m = caminho.match(/^\/payments\/(\w+)\/restore$/))) { delete pagamentos[m[1]].deleted; return ok(pagamentos[m[1]]); }
     if ((m = caminho.match(/^\/payments\/(\w+)\/pixQrCode$/))) return ok({ payload: `00020126pix-${m[1]}`, encodedImage: "iVBORw0KGgo=", expirationDate: "2099-01-01 23:59:59" });
     if ((m = caminho.match(/^\/payments\/(\w+)$/))) {
       const p = pagamentos[m[1]];
       if (!p) return nao(404);
       if (op.method === "GET") return ok(p);
       if (op.method === "DELETE") { if (falharDelete) return nao(500); p.deleted = true; return ok({ deleted: true }); }
-      if (op.method === "PUT") { Object.assign(p, corpo, { status: "PENDING" }); return ok(p); }
+      if (op.method === "PUT") { if (falharPutEm === m[1]) return nao(500); Object.assign(p, corpo, { status: p.status === "OVERDUE" ? "PENDING" : p.status }); return ok(p); }
     }
     return ok({});
   });
@@ -242,4 +244,84 @@ test("opcionais: excursão que já saiu não deixa alterar", async () => {
   const [, vB] = Object.keys(ped(pid).viajantes);
   const r = await acao({ acao: "opcionais", pedido: pid, viajantes: { [vB]: ["o2"] } });
   assert.equal(r.statusCode, 409); assert.match(r.body.erro, /já saiu/);
+});
+
+/* ---------- agência (Financeiro do sistema) ---------- */
+const agOpc = (pid, viajantes, token = "tok-dono") => chamar(agencia, { method: "POST", headers: { authorization: `Bearer ${token}` }, body: { pedido: pid, acao: "opcionais", viajantes } });
+
+test("agência: só dono/colaborador/admin altera opcionais da compra", async () => {
+  const pid = await compraDeDois();
+  const [vA] = Object.keys(ped(pid).viajantes);
+  const r = await agOpc(pid, { [vA]: [] }, "tok-cli");
+  assert.equal(r.statusCode, 403);
+});
+
+test("agência: sem pagamento, tira opcional e a cobrança é refeita", async () => {
+  const pid = await compraDeDois();
+  const [vA] = Object.keys(ped(pid).viajantes);
+  const r = await agOpc(pid, { [vA]: [] });
+  assert.equal(r.statusCode, 200, JSON.stringify(r.body));
+  assert.equal(r.body.refeita, true);
+  assert.equal(ped(pid).totalCent, 2 * valorCheio);
+  assert.equal(Object.values(ped(pid).edicoes)[0].por, "agencia");
+  assert.ok(Object.values(db.dump().notificacoes[OWN]).some((n) => /alterados no sistema/.test(n.titulo)));
+});
+
+test("agência: com parcela paga, tirar opcional desconta da última parcela em aberto", async () => {
+  const pid = await compraDeDois();
+  const [p1, p2, p3] = parcelamentos[ped(pid).asaas.installment];
+  await pagar(p1);
+  const v3 = Math.round(pagamentos[p3].value * 100);
+  const [vA] = Object.keys(ped(pid).viajantes);
+  const r = await agOpc(pid, { [vA]: [] });
+  assert.equal(r.statusCode, 200, JSON.stringify(r.body));
+  assert.equal(r.body.refeita, false);
+  assert.equal(r.body.aDevolverCent, 0);
+  assert.equal(Math.round(pagamentos[p3].value * 100), v3 - 4500);
+  assert.ok(!pagamentos[p2].deleted && !pagamentos[p3].deleted);
+  assert.equal(ped(pid).totalCent, 2 * valorCheio);
+  assert.equal(ped(pid).status, "parcial");
+  // a soma das parcelas continua batendo com o total
+  const soma = parcelamentos[ped(pid).asaas.installment].map((id) => pagamentos[id]).filter((x) => !x.deleted).reduce((s, x) => s + Math.round(x.value * 100), 0);
+  assert.equal(soma, ped(pid).totalCent);
+});
+
+test("agência: compra quitada, tirar opcional fica a devolver; acrescentar cria cobrança extra", async () => {
+  const pid = await compraDeDois({ forma: "PIX", parcelas: 1 });
+  await pagar(ped(pid).asaas.payment);
+  const [vA, vB] = Object.keys(ped(pid).viajantes);
+  let r = await agOpc(pid, { [vA]: [] });
+  assert.equal(r.statusCode, 200, JSON.stringify(r.body));
+  assert.equal(r.body.aDevolverCent, 4500);
+  assert.equal(ped(pid).aDevolverCent, 4500);
+  assert.equal(ped(pid).status, "pago");
+  r = await agOpc(pid, { [vB]: ["o1", "o2"] });
+  assert.equal(r.statusCode, 200, JSON.stringify(r.body));
+  assert.equal(r.body.cobranca.valorCent, 7500);
+  assert.equal(ped(pid).status, "parcial");
+  // tirar um deles de novo: desconta da cobrança extra ainda em aberto
+  r = await agOpc(pid, { [vB]: ["o1"] });
+  assert.equal(r.statusCode, 200, JSON.stringify(r.body));
+  const [extra] = Object.keys(ped(pid).asaas.extras);
+  assert.equal(pagamentos[extra].value, 45);
+  assert.equal(ped(pid).asaas.extras[extra].valorCent, 4500);
+});
+
+test("agência: se o Asaas falhar no meio do desconto, desfaz o que já tinha mudado", async () => {
+  const pid = await compraDeDois();
+  const [p1, p2, p3] = parcelamentos[ped(pid).asaas.installment];
+  await pagar(p1);
+  const [, vB] = Object.keys(ped(pid).viajantes);
+  // opcional caro (R$ 400) guardado no viajante: tirar apaga a p3 inteira e precisa diminuir a p2
+  await db.ref(`viajantes/${OWN}/${EX}/${vB}/opcionais`).set({ o9: { titulo: "Pacote caro", valor: 400 } });
+  const antes = { v2: pagamentos[p2].value, v3: pagamentos[p3].value, total: ped(pid).totalCent };
+  falharPutEm = p2;
+  const r = await agOpc(pid, { [vB]: [] });
+  assert.equal(r.statusCode, 502, JSON.stringify(r.body));
+  assert.equal(pagamentos[p3].deleted, undefined, "p3 restaurada");
+  assert.equal(pagamentos[p3].value, antes.v3);
+  assert.equal(pagamentos[p2].value, antes.v2);
+  assert.equal(ped(pid).totalCent, antes.total);
+  assert.equal(ped(pid).editando, undefined);
+  assert.ok(chamadas.some((c) => c.caminho === `/payments/${p3}/restore`));
 });

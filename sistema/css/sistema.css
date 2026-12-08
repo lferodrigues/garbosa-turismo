@@ -1185,6 +1185,7 @@ input:-webkit-autofill{-webkit-text-fill-color:#fff;-webkit-box-shadow:0 0 0 40p
 .opc-escolha{display:grid;gap:6px;background:#fafaff;border:1px solid var(--line);border-radius:12px;padding:10px 12px}
 .opc-escolha>span{font-size:.82rem;font-weight:600;color:var(--primary)}
 .opc-escolha .check{margin:0;font-size:.88rem}
+.fin-opc-aviso{margin:0 0 12px;flex-wrap:nowrap;align-items:flex-start;line-height:1.45}
 
 /* ---------- selo automático de vagas ---------- */
 .cp-selo-vagas{display:inline-flex;align-items:center;gap:6px;margin:-6px 0 14px;padding:5px 14px;border-radius:30px;font-weight:700;font-size:.85rem;letter-spacing:.2px}

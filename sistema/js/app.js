@@ -2262,7 +2262,7 @@ function formViajante(exId, pid = null) {
     const d = lerForm(f);
     const dados = { nome: d.nome, docTipo: d.docTipo, docNumero: d.docNumero, telefone: d.telefone, idade: d.idade === "" ? null : (parseInt(d.idade, 10) || 0), colo: !!d.colo,
       valor: num(d.valor), formaPagamento: d.formaPagamento || null, obs: d.obs || null };
-    if (opcsEx.length || p.opcionais) {
+    if ((opcsEx.length || p.opcionais) && !(p.origem === "venda" && p.pedido)) {   // compra online: só pelo Financeiro (ajusta o Asaas)
       // opcionais escolhidos (guarda título e valor); os que a agência já tirou da excursão continuam como estavam
       const atuais = Object.fromEntries(Object.entries(p.opcionais || {}).filter(([oid]) => !opcsEx.some((o) => o.id === oid)));
       const todos = { ...atuais, ...(R.opcionaisRegistro(ex, opcMarcados()) || {}) };
@@ -2296,7 +2296,8 @@ function formViajante(exId, pid = null) {
       <label>Idade<input type="number" min="0" max="120" name="idade" id="pIdade" value="${esc(p.idade)}"></label>
       <label class="check span2"><input type="checkbox" name="colo" id="pColo" ${p.colo ? "checked" : ""}> Criança de colo (não ocupa poltrona)</label>
       ${opcsEx.length ? `<div class="span2 opc-escolha" id="pOpcs"><span><i class="fa-solid fa-square-plus"></i> Opcionais</span>
-        ${opcsEx.map((o) => `<label class="check"><input type="checkbox" data-opc-id="${esc(o.id)}" ${p.opcionais?.[o.id] ? "checked" : ""}> ${esc(o.titulo)} <small class="muted">+ ${brl(R.reais(o.valorCent))}</small></label>`).join("")}</div>` : ""}
+        ${p.origem === "venda" && p.pedido ? `<small class="muted">Compra online: para acrescentar ou tirar opcionais use o botão <i class="fa-solid fa-square-plus"></i> no <strong>Financeiro</strong> (ele ajusta a cobrança no Asaas).</small>` : ""}
+        ${opcsEx.map((o) => `<label class="check"><input type="checkbox" data-opc-id="${esc(o.id)}" ${p.opcionais?.[o.id] ? "checked" : ""} ${p.origem === "venda" && p.pedido ? "disabled" : ""}> ${esc(o.titulo)} <small class="muted">+ ${brl(R.reais(o.valorCent))}</small></label>`).join("")}</div>` : ""}
       <label>Valor a pagar (R$)<input type="number" step="0.01" min="0" name="valor" id="pValor" value="${esc(p.valor ?? valorPadrao(exId, !!p.colo, p.idade))}"></label>
       <label>Forma de pagamento<select name="formaPagamento"><option value="">—</option>${FORMAS.concat(p.formaPagamento && !FORMAS.includes(p.formaPagamento) ? [p.formaPagamento] : []).map((x) => `<option ${x === p.formaPagamento ? "selected" : ""}>${esc(x)}</option>`).join("")}</select></label>
       <label class="span2">Observação<input name="obs" value="${esc(p.obs)}" placeholder="Ex.: guia, poltrona preferida..."></label>
@@ -3618,6 +3619,7 @@ function viewFinanceiro() {
   const termo = S.finBusca.toLowerCase();
   const lista = todos.filter(([, p]) => (!S.finFiltro || statusPag(p).id === S.finFiltro) && (!termo || p.nome.toLowerCase().includes(termo)));
   const liberadas = R.passagensLiberadas(todos);
+  const temOpc = R.opcionaisDe(ex).length > 0;
 
   $("#workspace").innerHTML = `
   <section class="panel">
@@ -3652,6 +3654,7 @@ function viewFinanceiro() {
             <button class="ic" title="Registrar pagamento" data-a="pag" data-id="${pid}"><i class="fa-solid fa-plus"></i></button>
             ${saldo > 0 ? `<button class="ic" title="Marcar como pago (quitar)" data-a="quitar" data-id="${pid}"><i class="fa-solid fa-check-double"></i></button>` : ""}
             <button class="ic" title="Histórico e valor" data-a="hist" data-id="${pid}"><i class="fa-solid fa-clock-rotate-left"></i></button>
+            ${temOpc || p.opcionais ? `<button class="ic" title="Acrescentar ou tirar opcionais${p.origem === "venda" ? " (ajusta no Asaas)" : ""}" data-a="opc" data-id="${pid}"><i class="fa-solid fa-square-plus"></i></button>` : ""}
             <button class="ic danger" title="Excluir viajante${p.origem === "venda" ? " (cancela no Asaas)" : ""}" data-a="delv" data-id="${pid}"><i class="fa-solid fa-trash"></i></button>
             ${saldo > 0 && tel.length >= 10 ? linkCobrar(tel, `Olá, ${p.nome.split(" ")[0]}! Passando para lembrar do saldo de ${brl(saldo)} da excursão ${ex.destino} (${fData(ex.dataSaida)}).`, p.pedido) : ""}
           </td></tr>`;
@@ -3673,6 +3676,7 @@ function viewFinanceiro() {
     const pid = b.dataset.id;
     if (b.dataset.a === "pag") formPagamento(exId, pid);
     if (b.dataset.a === "hist") historicoPagamentos(exId, pid);
+    if (b.dataset.a === "opc") formOpcionaisFin(exId, pid);
     if (b.dataset.a === "delv") excluirViajante(exId, pid);
     if (b.dataset.a === "passagem") enviarPassagem(exId, pid);
     if (b.dataset.a === "quitar") {
@@ -3692,6 +3696,75 @@ function viewFinanceiro() {
           .concat([["", "TOTAL", "", "", brl(previsto), brl(recebido), brl(aReceber), `${quitados}/${todos.length} quitados`]]) },
       { nome: "Pagamentos", colunas: ["Viajante", "Data", "Valor", "Forma", "Observação", "Registrado por"], linhas: pagLinhas }
     ] };
+}
+
+/* ---------- Financeiro: acrescentar/tirar opcionais de um viajante ----------
+   Compra online: o servidor ajusta o Asaas (refaz a cobrança, cria cobrança extra ou desconta das parcelas em aberto).
+   Viajante cadastrado no sistema: muda os opcionais e o valor a pagar pela diferença. */
+async function formOpcionaisFin(exId, pid) {
+  const own = dono(exId), ex = S.excursoes[exId], p = S.viajantes[exId]?.[pid];
+  if (!p) return;
+  const opcsEx = R.opcionaisDe(ex);
+  const tem = p.opcionais || {};
+  const preco = (o) => Math.max(0, R.centavos(o?.valor));
+  const lista = [...opcsEx.map((o) => ({ id: o.id, titulo: o.titulo, valorCent: tem[o.id] ? preco(tem[o.id]) : o.valorCent, tem: !!tem[o.id] })),
+    ...Object.entries(tem).filter(([id]) => !opcsEx.some((o) => o.id === id)).map(([id, o]) => ({ id, titulo: o.titulo || "Opcional", valorCent: preco(o), tem: true, saiu: true }))];
+  const online = p.origem === "venda" && p.pedido;
+  let ped = null;
+  if (online) {
+    try { ped = (await get(ref(db, `pedidos/${own}/${exId}/${p.pedido}`))).val(); } catch (e) { return falha(e); }
+    if (!ped) return toast("Compra online não encontrada.", "erro");
+    if (!["aguardando", "parcial", "pago"].includes(ped.status)) return toast("Esta compra online está encerrada (cancelada ou expirada).", "erro");
+  }
+  const pagou = ped && ((ped.recebidoCent || 0) > 0 || ped.status !== "aguardando");
+  const aviso = !online ? `O valor a pagar de ${esc(p.nome.split(" ")[0])} muda pela diferença.`
+    : !pagou ? `<strong>Compra online #${esc(p.pedido.slice(-6).toUpperCase())}</strong> sem pagamento: a cobrança é <strong>refeita no Asaas</strong> com o novo total (${esc(ped.formaTxt || "")}). O cliente recebe a cobrança nova e a anterior deixa de valer.`
+    : `<strong>Compra online #${esc(p.pedido.slice(-6).toUpperCase())}</strong> com pagamento (recebido ${brlC(ped.recebidoCent)} de ${brlC(ped.totalCent)}).
+       <br>• Acrescentar: o cliente recebe uma <strong>cobrança extra</strong> da diferença (Pix, boleto ou cartão).
+       <br>• Tirar: a diferença é <strong>descontada das parcelas em aberto</strong> no Asaas; se não houver parcela em aberto suficiente, o que sobrar fica <strong>a devolver</strong> (estorno pelo Asaas).`;
+  const atualCent = online ? (ped.viajantes?.[pid]?.valorCent ?? R.centavos(p.valor)) : R.centavos(p.valor);
+  abrirModal(`Opcionais — ${p.nome}`, `
+    <div class="alerta amarelo fin-opc-aviso"><i class="fa-solid fa-circle-info"></i><span>${aviso}</span></div>
+    <div class="opc-escolha" id="finOpcs"><span><i class="fa-solid fa-square-plus"></i> Opcionais</span>
+      ${lista.map((o) => `<label class="check"><input type="checkbox" data-opc="${esc(o.id)}" data-cent="${o.valorCent}" data-tinha="${o.tem ? 1 : 0}" ${o.tem ? "checked" : ""}>
+        ${esc(o.titulo)} <small class="muted">${o.valorCent ? `+ ${brlC(o.valorCent)}` : "sem custo"}${o.saiu ? " · não está mais na excursão" : ""}</small></label>`).join("") || `<small class="muted">Esta excursão não tem opcionais cadastrados.</small>`}
+    </div>
+    <div class="dl" style="margin-top:12px">${linha("Valor atual do viajante", brlC(atualCent))}${linha("Diferença", `<span id="finOpcDif">${brlC(0)}</span>`)}${linha("Novo valor", `<strong class="money" id="finOpcNovo">${brlC(atualCent)}</strong>`)}</div>`, [
+    { html: "Cancelar", acao: fecharModal },
+    { html: `<i class="fa-solid fa-floppy-disk"></i> Salvar opcionais`, classe: "btn-primary", acao: async (ev) => {
+      const caixas = $$("#finOpcs [data-opc]");
+      if (!caixas.some((c) => c.checked !== (c.dataset.tinha === "1"))) return toast("Nenhum opcional foi alterado.", "erro");
+      const ids = caixas.filter((c) => c.checked).map((c) => c.dataset.opc);
+      const b = ev.currentTarget; b.disabled = true; b.innerHTML = `<i class="fa-solid fa-spinner fa-spin"></i> Salvando…`;
+      try {
+        if (online) {
+          const r = await fetch("/api/pedido-cancelar", { method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${await auth.currentUser.getIdToken()}` },
+            body: JSON.stringify({ pedido: p.pedido, acao: "opcionais", viajantes: { [pid]: ids } }) });
+          const d = await r.json().catch(() => ({}));
+          if (!r.ok) throw new Error(d.erro || "Não foi possível alterar os opcionais.");
+          fecharModal();
+          const msg = d.refeita ? `Opcionais salvos. Cobrança refeita no Asaas: ${brlC(d.totalCent)}.`
+            : d.cobranca?.somada ? `Opcionais salvos. ${brlC(d.cobranca.valorCent)} somados numa parcela em aberto.`
+            : d.cobranca ? `Opcionais salvos. Cobrança extra de ${brlC(d.cobranca.valorCent)} criada para o cliente.`
+            : d.aDevolverCent ? `Opcionais salvos. Faltou parcela em aberto: devolva ${brlC(d.aDevolverCent)} ao cliente pelo Asaas (estorno).`
+            : d.ajustes?.length ? "Opcionais salvos. A diferença foi descontada das parcelas em aberto." : "Opcionais salvos.";
+          toast(msg, d.aDevolverCent ? "erro" : "ok");
+        } else {
+          const reg = {};
+          lista.filter((o) => ids.includes(o.id)).forEach((o) => { reg[o.id] = tem[o.id] || { titulo: o.titulo.slice(0, 80), valor: R.reais(o.valorCent) }; });
+          await update(ref(db, `viajantes/${own}/${exId}/${pid}`), { opcionais: Object.keys(reg).length ? reg : null, valor: R.reais(Math.max(0, atualCent + diferenca())) });
+          fecharModal();
+          toast("Opcionais e valor atualizados");
+        }
+      } catch (e) { b.disabled = false; b.innerHTML = `<i class="fa-solid fa-floppy-disk"></i> Salvar opcionais`; falha(e); }
+    } }
+  ]);
+  const diferenca = () => $$("#finOpcs [data-opc]").reduce((s, c) => s + (c.checked === (c.dataset.tinha === "1") ? 0 : (c.checked ? 1 : -1) * Number(c.dataset.cent)), 0);
+  $("#finOpcs").addEventListener("change", () => {
+    const dif = diferenca();
+    $("#finOpcDif").textContent = `${dif < 0 ? "− " : dif > 0 ? "+ " : ""}${brlC(Math.abs(dif))}`;
+    $("#finOpcNovo").textContent = brlC(Math.max(0, atualCent + dif));
+  });
 }
 
 async function registrarPagamento(exId, pid, x) {

@@ -1,10 +1,14 @@
 // POST /api/pedido-cancelar { pedido }            — a agência (ou colaborador/admin) cancela uma compra online sem pagamento.
 // POST /api/pedido-cancelar { pedido, excluir: true } — a agência excluiu a compra/um viajante dela no sistema:
 //      encerra o pedido em qualquer situação (apaga no Asaas o que não foi pago, libera poltronas, tira os viajantes).
+// POST /api/pedido-cancelar { pedido, acao: "opcionais", viajantes: { vid: [ids] } } — a agência acrescenta/tira opcionais
+//      (Financeiro): sem pagamento refaz a cobrança; com pagamento, acréscimo vira cobrança extra e retirada é descontada
+//      das parcelas em aberto (o que não couber fica a devolver pelo Asaas). Regras em _lib/pedido-cliente.js.
 // Autenticação: cabeçalho Authorization: Bearer <token do Firebase do usuário logado no sistema>.
 import { auth, db, ADMIN_EMAIL } from "./_lib/firebase.js";
 import { enviar, lerCorpo, soMetodo, tratarErro, ErroUsuario } from "./_lib/http.js";
 import { lerPedido, desfazerPedido, encerrarPedido, notificar, R } from "./_lib/venda.js";
+import { editarOpcionaisAgencia } from "./_lib/pedido-cliente.js";
 
 export default async function handler(req, res) {
   if (!soMetodo(req, res, "POST")) return;
@@ -19,6 +23,7 @@ export default async function handler(req, res) {
     const pode = u.uid === info.own || !!ex.colaboradores?.[u.uid] || (u.email || "").toLowerCase() === ADMIN_EMAIL;
     if (!pode) throw new ErroUsuario("Sem permissão para esta excursão.", 403);
     const quem = u.name || u.email || "agência";
+    if (lerCorpo(req).acao === "opcionais") return enviar(res, 200, await editarOpcionaisAgencia(info, ex, lerCorpo(req).viajantes, quem));
     if (lerCorpo(req).excluir === true) {
       const { pagoCent } = await encerrarPedido(info, `Excluído no sistema por ${quem}`);
       await notificar(info.own, ex, info.exId, { tipo: "venda", titulo: "Compra online excluída",
