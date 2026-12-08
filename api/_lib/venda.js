@@ -275,7 +275,13 @@ export async function cobrancasDoPedido(ped) {
     }
     // só conta como "apagada" o que o Asaas diz claramente que foi apagado (ou não existe mais)
     const vivas = lista.filter((x) => x && x.deleted !== true);
-    return { existe: vivas.length > 0, lista: vivas };
+    // cobranças extras (opcionais acrescentados depois): entram na lista, mas não decidem se o pedido "existe"
+    const extras = [];
+    for (const id of Object.keys(a.extras || {})) {
+      const x = await asaas("GET", `/payments/${id}`).catch((e) => { if (e.status === 404) return null; throw e; });
+      if (x?.id && x.deleted !== true) extras.push(x);
+    }
+    return { existe: vivas.length > 0, lista: [...vivas, ...extras] };
   } catch (e) {
     if (e.status === 404) return { existe: false, lista: [] };
     throw e; // Asaas fora do ar: não decide nada

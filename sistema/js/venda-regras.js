@@ -328,6 +328,10 @@ export function opcoesPagamento(venda, dataSaida, totalCent, hoje = hojeBR()) {
   return { PIX: 1, CREDIT_CARD: cartao, BOLETO: boleto, primeiroVencimento: venc };
 }
 
+/** Texto da forma de pagamento do pedido: "Pix", "Boleto 3x", "Cartão de crédito à vista"… */
+export const rotuloForma = (forma, parcelas) =>
+  forma === "PIX" ? "Pix" : `${forma === "BOLETO" ? "Boleto" : "Cartão de crédito"}${parcelas > 1 ? ` ${parcelas}x` : " à vista"}`;
+
 /** Divide o total como o Asaas faz: parcelas iguais, a diferença vai para a última */
 export function dividir(totalCent, n) {
   const base = Math.floor(totalCent / n);

@@ -6,14 +6,12 @@
 // A 1ª pessoa é o titular (é quem paga e recebe a cobrança).
 import { db } from "./_lib/firebase.js";
 import { enviar, lerCorpo, soMetodo, tratarErro, ErroUsuario } from "./_lib/http.js";
-import { asaas, clienteAsaas, cancelarCobranca, ErroAsaas, ligarWhatsapp } from "./_lib/asaas.js";
+import { clienteAsaas, cancelarCobranca, ligarWhatsapp, criarCobranca } from "./_lib/asaas.js";
 import { clienteDoToken } from "./_lib/cliente.js";
 import {
   carregarExcursao, situacaoVenda, lerCupom, usarCupom, reservarPoltronas, liberarPoltronas, notificar, conferirEmbarque, conferirVeiculoDoLink, R
 } from "./_lib/venda.js";
 
-/** Endereço público do site (Vercel: SITE_URL; padrão garbosaturismo.com.br) */
-const siteUrl = () => String(process.env.SITE_URL || "https://garbosaturismo.com.br").replace(/\/+$/, "");
 const texto = (v, max) => String(v ?? "").replace(/\s+/g, " ").trim().slice(0, max);
 
 function limparPessoa(p) {
@@ -30,8 +28,6 @@ function limparPessoa(p) {
   };
 }
 
-const rotuloForma = (forma, parcelas) =>
-  forma === "PIX" ? "Pix" : `${forma === "BOLETO" ? "Boleto" : "Cartão de crédito"}${parcelas > 1 ? ` ${parcelas}x` : " à vista"}`;
 
 export default async function handler(req, res) {
   if (!soMetodo(req, res, "POST")) return;
@@ -117,7 +113,7 @@ export default async function handler(req, res) {
     await reservarPoltronas(own, exId, assentos);
     desfazer.push(() => liberarPoltronas(own, exId, vids));
 
-    const formaTxt = rotuloForma(forma, parcelas);
+    const formaTxt = R.rotuloForma(forma, parcelas);
     const curto = pedidoId.slice(-6).toUpperCase();
     const upd = {};
     const viajantesPed = {};
@@ -163,17 +159,7 @@ export default async function handler(req, res) {
       description: `${ex.destino} — saída ${R.fData(ex.dataSaida)}${agencia ? ` · ${agencia}` : ""} · ${pessoas.length} viajante(s): ${nomes}${pedido.cupom ? ` · cupom ${pedido.cupom}` : ""}`.slice(0, 480),
       ...(parcelas > 1 ? { installmentCount: parcelas, totalValue: R.reais(conta.totalCent) } : { value: R.reais(conta.totalCent) })
     };
-    // Pix e cartão: depois de pagar, o Asaas leva o cliente para a página de obrigado (que abre o grupo do WhatsApp).
-    // O domínio precisa ser o mesmo cadastrado no Asaas; se ele recusar, tenta de novo sem o redirecionamento.
-    let pg;
-    if (forma !== "BOLETO") {
-      try { pg = await asaas("POST", "/payments", { ...cobranca, callback: { successUrl: `${siteUrl()}/sistema/obrigado.html?p=${pedidoId}`, autoRedirect: true } }); }
-      catch (e) {
-        if (!(e instanceof ErroAsaas) || e.status >= 500) throw e;
-        console.warn("Asaas recusou a cobrança com redirecionamento; tentando sem:", e.message);
-      }
-    }
-    if (!pg) pg = await asaas("POST", "/payments", cobranca);
+    const pg = await criarCobranca(cobranca, pedidoId);   // Pix e cartão voltam para a página de obrigado
     desfazer.push(() => cancelarCobranca({ payment: pg.id, installment: pg.installment }));
     await d.ref(`pedidos/${own}/${exId}/${pedidoId}/asaas`).set({
       customer, payment: pg.id, installment: pg.installment || null, invoiceUrl: pg.invoiceUrl, bankSlipUrl: pg.bankSlipUrl || null, whatsapp

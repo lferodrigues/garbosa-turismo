@@ -112,4 +112,26 @@ export async function cancelarCobranca(info = {}) {
     if (info.installment) await asaas("DELETE", `/installments/${info.installment}`);
     else if (info.payment) await asaas("DELETE", `/payments/${info.payment}`);
   } catch (e) { console.warn("cancelar cobrança Asaas", e.message); }
+  // cobranças extras (opcionais acrescentados depois da compra) que ainda não foram pagas
+  for (const id of Object.keys(info.extras || {})) {
+    try { await asaas("DELETE", `/payments/${id}`); } catch (e) { console.warn("cancelar cobrança extra Asaas", id, e.message); }
+  }
+}
+
+/** Endereço público do site (Vercel: SITE_URL; padrão garbosaturismo.com.br) */
+export const siteUrl = () => String(process.env.SITE_URL || "https://garbosaturismo.com.br").replace(/\/+$/, "");
+
+/**
+ * Cria a cobrança no Asaas. Pix e cartão: depois de pagar, o Asaas leva o cliente para a página de obrigado
+ * (que abre o grupo do WhatsApp). O domínio precisa ser o mesmo cadastrado no Asaas; se ele recusar, tenta sem o redirecionamento.
+ */
+export async function criarCobranca(cobranca, pedidoId) {
+  if (cobranca.billingType !== "BOLETO") {
+    try { return await asaas("POST", "/payments", { ...cobranca, callback: { successUrl: `${siteUrl()}/sistema/obrigado.html?p=${pedidoId}`, autoRedirect: true } }); }
+    catch (e) {
+      if (!(e instanceof ErroAsaas) || e.status >= 500) throw e;
+      console.warn("Asaas recusou a cobrança com redirecionamento; tentando sem:", e.message);
+    }
+  }
+  return asaas("POST", "/payments", cobranca);
 }

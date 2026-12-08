@@ -1,8 +1,14 @@
 // GET /api/minhas-viagens            → histórico de compras do viajante logado
-// GET /api/minhas-viagens?pedido=ID  → detalhes de uma compra com as parcelas (pagas e em aberto) consultadas no Asaas
+// GET /api/minhas-viagens?pedido=ID  → detalhes de uma compra com as parcelas (pagas e em aberto) consultadas no Asaas,
+//                                      os opcionais de cada viajante e o que o cliente pode fazer (acoes)
+// POST /api/minhas-viagens { acao: "excluir", pedido }                    → exclui a compra (só sem pagamento)
+// POST /api/minhas-viagens { acao: "segundaVia", pedido, parcela }        → Pix copia e cola, QR Code, boleto e linha digitável
+// POST /api/minhas-viagens { acao: "opcionais", pedido, viajantes: { vid: [ids] } } → acrescenta/tira opcionais
+// (as ações ficam aqui porque o plano da Vercel já está no limite de 12 funções)
 // Autenticação: Authorization: Bearer <token da conta do viajante>
 import { db } from "./_lib/firebase.js";
-import { enviar, soMetodo, tratarErro, ErroUsuario } from "./_lib/http.js";
+import { enviar, lerCorpo, soMetodo, tratarErro, ErroUsuario } from "./_lib/http.js";
+import { excluirPedido, segundaVia, editarOpcionais, acoesDoPedido, opcionaisAtuais } from "./_lib/pedido-cliente.js";
 import { parcelasDoPedido } from "./_lib/parcelas.js";
 import { clienteDoToken } from "./_lib/cliente.js";
 import { R, cancelarSeApagadoNoAsaas } from "./_lib/venda.js";
@@ -15,13 +21,24 @@ function resumo(pedidoId, p) {
     horaRetorno: ex.horaRetorno || "", localSaida: ex.localSaida || "", saidas: R.saidasDe(ex), agencia: ex.agencia || "",
     formaTxt: p.formaTxt || "", parcelas: p.parcelas || 1, totalCent: p.totalCent || 0, recebidoCent: p.recebidoCent || 0,
     cupom: p.cupom || null, descontoCent: p.descontoCent || 0,
-    viajantes: Object.values(p.viajantes || {}).map((v) => ({ nome: v.nome, colo: !!v.colo, poltrona: v.assento ? Number(String(v.assento).split("/")[1]) : null, valorCent: v.valorCent || 0 }))
+    viajantes: Object.entries(p.viajantes || {}).map(([vid, v]) => ({ vid, nome: v.nome, colo: !!v.colo, poltrona: v.assento ? Number(String(v.assento).split("/")[1]) : null, valorCent: v.valorCent || 0 }))
   };
 }
 
+async function acao(req, res) {
+  const { uid } = await clienteDoToken(req, { exigirPerfil: false });
+  const b = lerCorpo(req);
+  const pedido = String(b.pedido || "");
+  if (b.acao === "excluir") return enviar(res, 200, await excluirPedido(uid, pedido));
+  if (b.acao === "segundaVia") return enviar(res, 200, await segundaVia(uid, pedido, String(b.parcela || "")));
+  if (b.acao === "opcionais") return enviar(res, 200, await editarOpcionais(uid, pedido, b.viajantes));
+  throw new ErroUsuario("Ação desconhecida.");
+}
+
 export default async function handler(req, res) {
-  if (!soMetodo(req, res, "GET")) return;
+  if (!soMetodo(req, res, "GET", "POST")) return;
   try {
+    if (req.method === "POST") return await acao(req, res);
     const { uid } = await clienteDoToken(req, { exigirPerfil: false });
     const d = await db();
     const idx = (await d.ref(`clientesPedidos/${uid}`).get()).val() || {};
@@ -30,6 +47,7 @@ export default async function handler(req, res) {
     if (!pedidoId) {
       const lista = [];
       for (const [pid, ref] of Object.entries(idx)) {
+        if (ref?.oculto) continue;   // o cliente excluiu da lista
         const p = (await d.ref(`pedidos/${ref.own}/${ref.exId}/${pid}`).get()).val();
         if (!p) continue;
         // cobrança apagada no Asaas e pedido ainda "aguardando": acerta antes de mostrar (não aparece fatura fantasma)
@@ -41,7 +59,7 @@ export default async function handler(req, res) {
     }
 
     const ref = idx[pedidoId];
-    if (!ref) throw new ErroUsuario("Compra não encontrada na sua conta.", 404);
+    if (!ref || ref.oculto) throw new ErroUsuario("Compra não encontrada na sua conta.", 404);
     const p = (await d.ref(`pedidos/${ref.own}/${ref.exId}/${pedidoId}`).get()).val();
     if (!p) throw new ErroUsuario("Compra não encontrada.", 404);
     await cancelarSeApagadoNoAsaas({ pedidoId, own: ref.own, exId: ref.exId, ped: p });
@@ -56,6 +74,15 @@ export default async function handler(req, res) {
       r.status = pagoCent > 0 && abertoCent === 0 ? "pago" : pagoCent > 0 ? "parcial" : r.status;
       r.recebidoCent = Math.max(r.recebidoCent, pagoCent);
     }
-    enviar(res, 200, { hoje: R.hojeBR(), ...r, motivo: p.motivo || "", parcelasLista: parcelas, pagoCent, abertoCent, fonte });
+    // opcionais de cada viajante (como estão guardados) e os da excursão, para a tela de alterar
+    const ex = (await d.ref(`excursoes/${ref.own}/${ref.exId}`).get()).val() || {};
+    for (const v of r.viajantes) {
+      const registro = (await d.ref(`viajantes/${ref.own}/${ref.exId}/${v.vid}`).get()).val();
+      v.ativo = !!registro;
+      v.opcionais = Object.entries(opcionaisAtuais(p, v.vid, registro, ex)).map(([id, o]) => ({ id, titulo: o.titulo || "", valorCent: Math.max(0, R.centavos(o.valor)) }));
+    }
+    const acoes = acoesDoPedido({ ...p, status: r.status, recebidoCent: r.recebidoCent }, ex);
+    enviar(res, 200, { hoje: R.hojeBR(), ...r, motivo: p.motivo || "", parcelasLista: parcelas, pagoCent, abertoCent, fonte,
+      acoes, opcionaisExcursao: acoes.editar ? R.opcionaisDe(ex) : [] });
   } catch (e) { tratarErro(res, e); }
 }

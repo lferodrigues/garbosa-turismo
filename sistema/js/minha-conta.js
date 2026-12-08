@@ -1,4 +1,4 @@
-// Área do viajante: histórico de viagens, parcelas pagas e em aberto, meus dados
+// Área do viajante: histórico de viagens, parcelas pagas e em aberto (com 2ª via), excluir pedido, alterar opcionais, meus dados
 import * as R from "./venda-regras.js?v=21";
 import { mostrarMoldura } from "./moldura.js?v=1";
 import { aoMudarSessao, telaAcesso, formPerfil, lerPerfil, salvarPerfil, sair, api, esc } from "./conta-viajante.js?v=16";
@@ -64,14 +64,14 @@ function abrir(qual) {
 }
 
 /* ---------- histórico ---------- */
-async function historico() {
+async function historico(aviso = "") {
   C().innerHTML = `<p class="mc-carregando"><i class="fa-solid fa-spinner fa-spin"></i> Buscando suas viagens…</p>`;
   let r;
   try { r = await api("/api/minhas-viagens"); }
-  catch (e) { C().innerHTML = `<div class="empty"><i class="fa-solid fa-triangle-exclamation"></i><p>${esc(e.message)}</p><button class="btn btn-light btn-sm" id="tentar">Tentar de novo</button></div>`; $("#tentar").onclick = historico; return; }
+  catch (e) { C().innerHTML = `<div class="empty"><i class="fa-solid fa-triangle-exclamation"></i><p>${esc(e.message)}</p><button class="btn btn-light btn-sm" id="tentar">Tentar de novo</button></div>`; $("#tentar").onclick = () => historico(); return; }
   if (aba !== "viagens") return;
   if (!r.viagens.length) {
-    C().innerHTML = `<div class="empty"><i class="fa-solid fa-suitcase-rolling"></i><p>Você ainda não tem viagens compradas pela internet.</p>
+    C().innerHTML = `${aviso ? `<div class="mc-aviso"><i class="fa-solid fa-circle-check"></i> ${aviso}</div>` : ""}<div class="empty"><i class="fa-solid fa-suitcase-rolling"></i><p>Você ainda não tem viagens compradas pela internet.</p>
       <a class="btn btn-primary btn-sm" href="../excursoes.html"><i class="fa-solid fa-map-location-dot"></i> Ver o catálogo de viagens</a></div>`;
     return;
   }
@@ -89,21 +89,24 @@ async function historico() {
       <span class="mc-st">${pill(STATUS, v.status)}<i class="fa-solid fa-chevron-right"></i></span>
     </button>`;
   };
-  C().innerHTML = `${proximas.length ? `<h3 class="cp-sub"><i class="fa-solid fa-plane-departure"></i> Próximas viagens</h3><div class="mc-lista">${proximas.map(card).join("")}</div>` : ""}
+  C().innerHTML = `${aviso ? `<div class="mc-aviso"><i class="fa-solid fa-circle-check"></i> ${aviso}</div>` : ""}${proximas.length ? `<h3 class="cp-sub"><i class="fa-solid fa-plane-departure"></i> Próximas viagens</h3><div class="mc-lista">${proximas.map(card).join("")}</div>` : ""}
     ${outras.length ? `<h3 class="cp-sub"><i class="fa-solid fa-clock-rotate-left"></i> Histórico</h3><div class="mc-lista">${outras.map(card).join("")}</div>` : ""}`;
   $$("[data-pedido]", C()).forEach((b) => b.addEventListener("click", () => detalhe(b.dataset.pedido)));
 }
 
-/* ---------- uma viagem: viajantes e parcelas ---------- */
-async function detalhe(pedido) {
+/* ---------- uma viagem: viajantes, parcelas e o que dá para fazer com a compra ---------- */
+async function detalhe(pedido, aviso = "") {
   C().innerHTML = `<p class="mc-carregando"><i class="fa-solid fa-spinner fa-spin"></i> Consultando as parcelas no Asaas…</p>`;
   let v;
   try { v = await api(`/api/minhas-viagens?pedido=${encodeURIComponent(pedido)}`); }
-  catch (e) { C().innerHTML = `<div class="empty"><p>${esc(e.message)}</p><button class="btn btn-light btn-sm" id="voltar">Voltar</button></div>`; $("#voltar").onclick = historico; return; }
+  catch (e) { C().innerHTML = `<div class="empty"><p>${esc(e.message)}</p><button class="btn btn-light btn-sm" id="voltar">Voltar</button></div>`; $("#voltar").onclick = () => historico(); return; }
   const abertas = v.parcelasLista.filter((p) => p.situacao === "aberta" || p.situacao === "vencida");
   const prox = abertas[0];
+  const acoes = v.acoes || {};
+  const ativo = ["aguardando", "parcial", "pago"].includes(v.status);
   C().innerHTML = `
     <button type="button" class="link-btn mc-voltar" id="voltar"><i class="fa-solid fa-arrow-left"></i> Financeiro</button>
+    ${aviso ? `<div class="mc-aviso"><i class="fa-solid fa-circle-check"></i> ${aviso}</div>` : ""}
     <div class="mc-cab">
       <div><h2>${esc(v.destino)}</h2><small class="muted">Pedido #${esc(v.codigo)} · comprado em ${new Date(v.criadoEm).toLocaleDateString("pt-BR")}${v.agencia ? ` · ${esc(v.agencia)}` : ""}</small></div>
       ${pill(STATUS, v.status)}
@@ -122,28 +125,179 @@ async function detalhe(pedido) {
       <div class="card-fin vermelho"><small>Em aberto</small><strong>${R.brl(v.abertoCent)}</strong></div>
     </div>
     ${v.grupo ? `<a class="btn btn-block btn-zap" target="_blank" rel="noopener" href="${esc(v.grupo)}"><i class="fa-brands fa-whatsapp"></i> Entrar no grupo da excursão</a>` : ""}
-    ${prox?.link ? `<a class="btn btn-primary btn-block" target="_blank" rel="noopener" href="${esc(prox.link)}"><i class="fa-solid fa-lock"></i> Pagar ${prox.numero > 1 || v.parcelas > 1 ? `a parcela ${prox.numero}` : "agora"} · ${R.brl(prox.valorCent)}</a>` : ""}
+    ${prox?.link ? `<a class="btn btn-primary btn-block" target="_blank" rel="noopener" href="${esc(prox.link)}"><i class="fa-solid fa-lock"></i> Pagar ${prox.extra ? "os opcionais" : prox.numero > 1 || v.parcelas > 1 ? `a parcela ${prox.numero}` : "agora"} · ${R.brl(prox.valorCent)}</a>` : ""}
 
     <h3 class="cp-sub"><i class="fa-solid fa-list-ol"></i> Parcelas · ${esc(v.formaTxt)}</h3>
-    <div class="mc-parcelas">${v.parcelasLista.map((p) => `
+    <div class="mc-parcelas">${v.parcelasLista.map((p) => {
+      const aberta = p.situacao === "aberta" || p.situacao === "vencida";
+      return `
       <div class="mc-parc ${p.situacao}">
         <span class="mc-num">${p.numero}/${v.parcelasLista.length}</span>
-        <span class="mc-pinfo"><strong>${R.brl(p.valorCent)}</strong>
+        <span class="mc-pinfo"><strong>${R.brl(p.valorCent)}${p.extra ? ` <em class="cp-tag polt">opcionais acrescentados</em>` : ""}</strong>
           <small>${p.situacao === "paga" ? `Paga${p.pagaEm ? " em " + R.fData(p.pagaEm) : ""}` : `Vence em ${R.fData(p.vencimento)}`}${p.forma ? " · " + esc(p.forma) : ""}</small></span>
         <span class="mc-pacoes">${pill(SIT, p.situacao)}
-          ${(p.situacao === "aberta" || p.situacao === "vencida") && p.link ? `<a class="btn btn-primary btn-sm" target="_blank" rel="noopener" href="${esc(p.link)}">Pagar</a>` : ""}
-          ${(p.situacao === "aberta" || p.situacao === "vencida") && p.boleto ? `<a class="btn btn-light btn-sm" target="_blank" rel="noopener" href="${esc(p.boleto)}" title="Boleto em PDF"><i class="fa-solid fa-barcode"></i> PDF</a>` : ""}
+          ${aberta && p.link ? `<a class="btn btn-primary btn-sm" target="_blank" rel="noopener" href="${esc(p.link)}">Pagar</a>` : ""}
+          ${aberta && p.id && ativo && v.fonte === "asaas" ? `<button type="button" class="btn btn-light btn-sm" data-via="${esc(p.id)}" title="Pix copia e cola, QR Code e boleto"><i class="fa-solid fa-qrcode"></i> 2ª via</button>` : ""}
           ${p.situacao === "paga" && p.link ? `<a class="btn btn-light btn-sm" target="_blank" rel="noopener" href="${esc(p.link)}" title="Comprovante"><i class="fa-solid fa-receipt"></i></a>` : ""}
         </span>
-      </div>`).join("") || `<p class="vazio">Sem parcelas.</p>`}</div>
-    ${v.fonte === "sistema" && !["expirado", "cancelado"].includes(v.status) ? `<p class="cp-nota">Não foi possível consultar o Asaas agora; mostrando os pagamentos já registrados.</p>` : ""}
+      </div>
+      ${aberta && p.id ? `<div class="mc-via hidden" data-via-box="${esc(p.id)}"></div>` : ""}`;
+    }).join("") || `<p class="vazio">Sem parcelas.</p>`}</div>
+    ${v.fonte === "sistema" && ativo ? `<p class="cp-nota">Não foi possível consultar o Asaas agora; mostrando os pagamentos já registrados.</p>` : ""}
 
     <h3 class="cp-sub"><i class="fa-solid fa-users"></i> Viajantes</h3>
     <div class="cp-resumo">${v.viajantes.map((x, i) => `<div class="cp-linha"><span>${i + 1}. ${esc(x.nome)}
-      ${x.colo ? `<em class="cp-tag colo">colo</em>` : x.poltrona ? `<em class="cp-tag polt">poltrona ${x.poltrona}</em>` : ""}</span><strong>${R.brl(x.valorCent)}</strong></div>`).join("")}
-      ${v.descontoCent ? `<div class="cp-linha desconto"><span><i class="fa-solid fa-tag"></i> Cupom ${esc(v.cupom || "")}</span><strong>− ${R.brl(v.descontoCent)}</strong></div>` : ""}</div>`;
-  $("#voltar").onclick = historico;
+      ${x.colo ? `<em class="cp-tag colo">colo</em>` : x.poltrona ? `<em class="cp-tag polt">poltrona ${x.poltrona}</em>` : ""}
+      ${(x.opcionais || []).length ? `<small class="mc-opcs-v"><i class="fa-solid fa-square-plus"></i> ${x.opcionais.map((o) => esc(o.titulo)).join(", ")}</small>` : ""}</span><strong>${R.brl(x.valorCent)}</strong></div>`).join("")}
+      ${v.descontoCent ? `<div class="cp-linha desconto"><span><i class="fa-solid fa-tag"></i> Cupom ${esc(v.cupom || "")}</span><strong>− ${R.brl(v.descontoCent)}</strong></div>` : ""}</div>
+
+    ${acoes.editar || acoes.excluir || ativo ? `<h3 class="cp-sub"><i class="fa-solid fa-sliders"></i> Gerenciar compra</h3>
+    <div class="mc-gerenciar">
+      ${acoes.editar ? `<button type="button" class="btn btn-light" id="btnOpcionais"><i class="fa-solid fa-square-plus"></i> ${acoes.soAcrescentar ? "Acrescentar opcionais" : "Acrescentar ou tirar opcionais"}</button>` : ""}
+      ${acoes.excluir === "cancelar" ? `<button type="button" class="btn btn-light mc-perigo" id="btnExcluir"><i class="fa-solid fa-trash"></i> Excluir pedido</button>` : ""}
+      ${acoes.excluir === "ocultar" ? `<button type="button" class="btn btn-light" id="btnExcluir"><i class="fa-solid fa-eye-slash"></i> Tirar do histórico</button>` : ""}
+    </div>
+    <div id="mcConfirma"></div>
+    ${ativo && !acoes.excluir ? `<p class="cp-nota">Esta compra já tem pagamento, por isso não pode ser excluída por aqui. Para cancelar, <a href="../fale-conosco.html">fale com a agência</a>.</p>` : ""}` : ""}`;
+  $("#voltar").onclick = () => historico();
+  $$("[data-via]", C()).forEach((b) => b.addEventListener("click", () => mostrarSegundaVia(v, b)));
+  if ($("#btnOpcionais")) $("#btnOpcionais").onclick = () => telaOpcionais(v);
+  if ($("#btnExcluir")) $("#btnExcluir").onclick = () => confirmarExclusao(v);
   window.scrollTo({ top: 0, behavior: "smooth" });
+}
+
+/* ---------- 2ª via: Pix copia e cola + QR Code, boleto e linha digitável ---------- */
+const campoCopiar = (valor, rotulo) => `<div class="mc-copiar"><input type="text" readonly value="${esc(valor)}" aria-label="${esc(rotulo)}">
+  <button type="button" class="btn btn-primary btn-sm" data-copiar><i class="fa-regular fa-copy"></i> Copiar</button></div>`;
+
+async function mostrarSegundaVia(v, botao) {
+  const box = $(`[data-via-box="${CSS.escape(botao.dataset.via)}"]`, C());
+  if (!box.classList.contains("hidden") && box.dataset.carregado) { box.classList.add("hidden"); return; }
+  box.classList.remove("hidden");
+  box.innerHTML = `<p class="muted"><i class="fa-solid fa-spinner fa-spin"></i> Gerando a 2ª via…</p>`;
+  botao.disabled = true;
+  try {
+    const r = await api("/api/minhas-viagens", { acao: "segundaVia", pedido: v.pedido, parcela: botao.dataset.via });
+    box.dataset.carregado = "1";
+    box.innerHTML = `
+      <div class="mc-via-topo"><strong>2ª via · ${r.extra ? "opcionais acrescentados" : `parcela ${r.numero}/${r.total}`} · ${R.brl(r.valorCent)}</strong>
+        <small>${r.novoVencimento ? `<b>Novo vencimento: ${R.fData(r.vencimento)}</b>` : `Vence em ${R.fData(r.vencimento)}`}</small></div>
+      ${r.pix ? `<div class="mc-via-pix">
+        ${r.pix.imagem ? `<img src="data:image/png;base64,${esc(r.pix.imagem)}" alt="QR Code do Pix">` : ""}
+        <div><h4><i class="fa-brands fa-pix"></i> Pix copia e cola</h4>
+          <p class="cp-dica">Abra o app do seu banco, escolha Pix → Copia e cola e cole o código. Ou aponte a câmera para o QR Code.</p>
+          ${campoCopiar(r.pix.payload, "Código Pix copia e cola")}</div>
+      </div>` : ""}
+      ${r.linha ? `<div><h4><i class="fa-solid fa-barcode"></i> Linha digitável do boleto</h4>${campoCopiar(r.linha, "Linha digitável do boleto")}</div>` : ""}
+      <div class="mc-via-links">
+        ${r.boleto ? `<a class="btn btn-light btn-sm" target="_blank" rel="noopener" href="${esc(r.boleto)}"><i class="fa-solid fa-file-pdf"></i> Boleto em PDF</a>` : ""}
+        ${r.link ? `<a class="btn btn-light btn-sm" target="_blank" rel="noopener" href="${esc(r.link)}"><i class="fa-solid fa-arrow-up-right-from-square"></i> ${r.pix || r.linha ? "Outras formas de pagar" : "Abrir página de pagamento"}</a>` : ""}
+      </div>
+      ${!r.pix && !r.linha ? `<p class="cp-dica">Esta parcela é no cartão de crédito: use a página de pagamento.</p>` : ""}`;
+    $$("[data-copiar]", box).forEach((b) => b.addEventListener("click", async () => {
+      const inp = b.previousElementSibling;
+      try { await navigator.clipboard.writeText(inp.value); } catch { inp.select(); document.execCommand("copy"); }
+      b.innerHTML = `<i class="fa-solid fa-check"></i> Copiado`;
+      setTimeout(() => { b.innerHTML = `<i class="fa-regular fa-copy"></i> Copiar`; }, 2000);
+    }));
+    if (r.novoVencimento) {   // a parcela vencida ganhou vencimento novo: volta a ficar "em aberto"
+      const linha = botao.closest(".mc-parc");
+      const sm = linha?.querySelector(".mc-pinfo small");
+      if (sm) sm.textContent = sm.textContent.replace(/Vence em [\d/]+/, `Vence em ${R.fData(r.vencimento)}`);
+      linha?.classList.replace("vencida", "aberta");
+      const st = linha?.querySelector(".pill");
+      if (st) st.outerHTML = pill(SIT, "aberta");
+    }
+  } catch (e) {
+    box.innerHTML = `<p class="login-msg erro">${esc(e.message)}</p>`;
+  } finally { botao.disabled = false; }
+}
+
+/* ---------- excluir pedido ---------- */
+function confirmarExclusao(v) {
+  const cancelar = v.acoes.excluir === "cancelar";
+  $("#mcConfirma").innerHTML = `<div class="mc-confirma">
+    <p><strong>${cancelar ? "Excluir este pedido?" : "Tirar esta compra do histórico?"}</strong></p>
+    <p class="cp-dica">${cancelar ? `A cobrança de ${R.brl(v.totalCent)} será cancelada, ${v.viajantes.some((x) => x.poltrona) ? "as poltronas serão liberadas para outras pessoas " : ""}e o pedido sai da sua lista. Não dá para desfazer: se mudar de ideia, será preciso comprar de novo.` : "Ela só deixa de aparecer na sua lista."}</p>
+    <div class="mc-gerenciar"><button type="button" class="btn btn-danger" id="simExcluir"><i class="fa-solid fa-trash"></i> ${cancelar ? "Sim, excluir pedido" : "Sim, tirar"}</button>
+      <button type="button" class="btn btn-light" id="naoExcluir">Voltar</button></div>
+    <p class="login-msg" data-msg></p></div>`;
+  $("#naoExcluir").onclick = () => { $("#mcConfirma").innerHTML = ""; };
+  $("#simExcluir").onclick = async (ev) => {
+    const b = ev.currentTarget; b.disabled = true; b.innerHTML = `<i class="fa-solid fa-spinner fa-spin"></i> Excluindo…`;
+    try {
+      await api("/api/minhas-viagens", { acao: "excluir", pedido: v.pedido });
+      historico(cancelar ? `Pedido #${esc(v.codigo)} excluído. A cobrança foi cancelada.` : "Compra tirada do histórico.");
+    } catch (e) {
+      const m = $("#mcConfirma [data-msg]"); m.textContent = e.message; m.className = "login-msg erro";
+      b.disabled = false; b.innerHTML = `<i class="fa-solid fa-trash"></i> Tentar de novo`;
+    }
+  };
+  $("#mcConfirma").scrollIntoView({ behavior: "smooth", block: "center" });
+}
+
+/* ---------- acrescentar / tirar opcionais ---------- */
+function telaOpcionais(v) {
+  const so = v.acoes.soAcrescentar;
+  const daExcursao = v.opcionaisExcursao || [];
+  const pessoas = v.viajantes.filter((x) => x.ativo !== false);
+  // cada pessoa: os da excursão + os que ela já tem e saíram da excursão (mantêm o preço da compra)
+  const listaDe = (x) => {
+    const tem = Object.fromEntries((x.opcionais || []).map((o) => [o.id, o]));
+    return [...daExcursao.map((o) => ({ ...o, valorCent: tem[o.id] ? tem[o.id].valorCent : o.valorCent, tem: !!tem[o.id] })),
+      ...(x.opcionais || []).filter((o) => !daExcursao.some((e) => e.id === o.id)).map((o) => ({ ...o, tem: true }))];
+  };
+  C().innerHTML = `
+    <button type="button" class="link-btn mc-voltar" id="voltar"><i class="fa-solid fa-arrow-left"></i> Voltar para a compra</button>
+    <div class="mc-cab"><div><h2>${so ? "Acrescentar opcionais" : "Acrescentar ou tirar opcionais"}</h2><small class="muted">${esc(v.destino)} · pedido #${esc(v.codigo)}</small></div></div>
+    ${so ? `<div class="alerta amarelo mc-alerta"><i class="fa-solid fa-circle-info"></i><span>Esta compra já tem pagamento: você pode acrescentar opcionais e a diferença vira uma nova cobrança (Pix, boleto ou cartão). Para tirar algum, <a href="../fale-conosco.html">fale com a agência</a>.</span></div>`
+      : `<p class="cp-dica">A cobrança será refeita com o novo total, na mesma forma de pagamento (${esc(v.formaTxt)}). O link de pagamento anterior deixa de valer.</p>`}
+    <form id="formOpc">
+      ${pessoas.map((x) => `<fieldset class="mc-ed-pessoa" data-vid="${esc(x.vid)}"><legend>${esc(x.nome)}${x.colo ? ` <em class="cp-tag colo">colo</em>` : ""}</legend>
+        <div class="cp-opcs">${listaDe(x).map((o) => `<label class="cp-opc-item ${so && o.tem ? "travado" : ""}">
+          <input type="checkbox" data-opcional="${esc(o.id)}" data-cent="${o.valorCent}" data-tinha="${o.tem ? 1 : 0}" ${o.tem ? "checked" : ""} ${so && o.tem ? "disabled" : ""}>
+          <span><strong>${esc(o.titulo)}</strong>${o.descricao ? `<small>${esc(o.descricao)}</small>` : ""}${so && o.tem ? `<small>já incluído</small>` : ""}</span>
+          <em>${o.valorCent ? `+ ${R.brl(o.valorCent)}` : "sem custo"}</em></label>`).join("")}</div>
+      </fieldset>`).join("")}
+      <div class="cp-resumo">
+        <div class="cp-linha"><span>Total atual</span><strong>${R.brl(v.totalCent)}</strong></div>
+        <div class="cp-linha"><span>Diferença</span><strong id="opcDif">${R.brl(0)}</strong></div>
+        <div class="cp-total"><span>Novo total</span><strong id="opcTotal">${R.brl(v.totalCent)}</strong></div>
+      </div>
+      <button type="submit" class="btn btn-primary btn-block" id="opcSalvar" disabled><i class="fa-solid fa-check"></i> Salvar alterações</button>
+      <p class="login-msg" data-msg></p>
+    </form>`;
+  $("#voltar").onclick = () => detalhe(v.pedido);
+  const form = $("#formOpc");
+  const diferenca = () => $$("[data-opcional]", form).reduce((s, c) => s + (c.checked === (c.dataset.tinha === "1") ? 0 : (c.checked ? 1 : -1) * Number(c.dataset.cent)), 0);
+  const mudou = () => $$("[data-opcional]", form).some((c) => c.checked !== (c.dataset.tinha === "1"));
+  form.addEventListener("change", () => {
+    const dif = diferenca();
+    $("#opcDif").textContent = `${dif < 0 ? "− " : dif > 0 ? "+ " : ""}${R.brl(Math.abs(dif))}`;
+    $("#opcTotal").textContent = R.brl(v.totalCent + dif);
+    $("#opcSalvar").disabled = !mudou();
+  });
+  form.addEventListener("submit", async (ev) => {
+    ev.preventDefault();
+    const msg = $("[data-msg]", form), b = $("#opcSalvar");
+    const viajantes = {};
+    $$("[data-vid]", form).forEach((f) => {
+      const cx = $$("[data-opcional]", f);
+      if (cx.some((c) => c.checked !== (c.dataset.tinha === "1"))) viajantes[f.dataset.vid] = cx.filter((c) => c.checked).map((c) => c.dataset.opcional);
+    });
+    b.disabled = true; b.innerHTML = `<i class="fa-solid fa-spinner fa-spin"></i> ${so ? "Gerando a cobrança…" : "Refazendo a cobrança…"}`;
+    msg.textContent = ""; msg.className = "login-msg";
+    try {
+      const r = await api("/api/minhas-viagens", { acao: "opcionais", pedido: v.pedido, viajantes });
+      const aviso = r.refeita ? `Opcionais alterados! A cobrança foi refeita: novo total ${R.brl(r.totalCent)}${r.cobranca?.parcelas > 1 ? ` em ${r.cobranca.parcelas}x` : ""}.`
+        : r.cobranca ? `Opcionais acrescentados! Foi criada uma cobrança de ${R.brl(r.cobranca.valorCent)}${r.cobranca.url ? ` · <a href="${esc(r.cobranca.url)}" target="_blank" rel="noopener">pagar agora</a>` : ""}.`
+        : "Opcionais alterados!";
+      detalhe(v.pedido, aviso);
+    } catch (e) {
+      msg.textContent = e.message; msg.className = "login-msg erro";
+      b.disabled = false; b.innerHTML = `<i class="fa-solid fa-check"></i> Salvar alterações`;
+    }
+  });
 }
 
 /* ---------- meus dados + dependentes salvos ---------- */

@@ -203,7 +203,26 @@ asaasEventos/{id}                      eventos do webhook já processados (só s
   Aba **Meus dados** para atualizar o cadastro e remover dependentes salvos.
 - A conta do viajante usa uma sessão separada da agência; se um viajante tentar entrar no sistema da agência, é avisado e desconectado.
 - Banco: `clientes/{uid}` (perfil + dependentes, o próprio viajante lê e grava) e `clientesPedidos/{uid}/{pedidoId}` (só servidor).
-- API: `GET /api/minhas-viagens` e `GET /api/minhas-viagens?pedido=ID` (com o token da conta).
+- **Gerenciar compra** (nos detalhes de cada viagem):
+  - **2ª via** em cada parcela em aberto: Pix copia e cola + QR Code, linha digitável e boleto em PDF (consultados na hora no Asaas).
+    Parcela **vencida** de boleto ganha vencimento novo (amanhã), com o mesmo valor. Pix/cartão vencido sem pagamento
+    não renova: a reserva expira e as poltronas são liberadas (regra do webhook).
+  - **Excluir pedido**: só compra **sem nenhum pagamento** (confere no Asaas na hora). Cancela a cobrança, libera as poltronas,
+    tira os viajantes do sistema e avisa a agência no sininho. Compra cancelada/expirada só sai da lista ("Tirar do histórico").
+    Com pagamento, o cliente é orientado a falar com a agência. O pedido continua no banco; na conta fica `clientesPedidos/{uid}/{pedidoId}/oculto`.
+  - **Acrescentar ou tirar opcionais** (até a véspera da saída, se a excursão tiver opcionais):
+    - **sem pagamento**: acrescenta e tira; a cobrança é **refeita** no Asaas com o novo total, na mesma forma e no mesmo
+      número de parcelas (limitado ao que ainda cabe antes da saída). A cobrança nova é criada antes; a antiga só é apagada
+      depois — se o Asaas não deixar apagar, tudo volta como estava.
+    - **com pagamento**: só acrescenta. A diferença vira uma **cobrança extra** (`pedidos/.../asaas/extras/{paymentId}`,
+      forma "a escolher": Pix, boleto ou cartão, vence em até 3 dias). Ela aparece como mais uma parcela ("opcionais acrescentados")
+      e o webhook registra o pagamento normalmente. Compra "paga" volta para "pagando" até a extra ser paga.
+    - Opcional que o viajante já tinha mantém o preço da compra; os novos usam o preço atual da excursão. Atualiza o pedido
+      (`totalCent`, `viajantes/{vid}`, `dados`), o cadastro do viajante (`opcionais`, `valor`, `obs`) e grava o histórico em
+      `pedidos/.../edicoes`. A agência recebe aviso no sininho.
+- API: `GET /api/minhas-viagens` e `GET /api/minhas-viagens?pedido=ID` (com o token da conta); as ações são
+  `POST /api/minhas-viagens` com `acao: "excluir" | "segundaVia" | "opcionais"` (ficam na mesma função porque o plano da Vercel
+  está no limite de 12). Regras em `api/_lib/pedido-cliente.js`.
 
 ## Administrar site (só contato@feliperodrigues.net)
 - Menu **Administração → Administrar site** (e botão na tela inicial do sistema).

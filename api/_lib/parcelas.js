@@ -10,32 +10,51 @@ export const SITUACAO = {
 };
 export const FORMA = { PIX: "Pix", CREDIT_CARD: "Cartão de crédito", BOLETO: "Boleto", UNDEFINED: "A escolher" };
 
+const parcelaDe = (x, numero, extra = false) => ({
+  id: x.id || "", numero, valorCent: R.centavos(x.value), vencimento: x.dueDate || "",
+  situacao: SITUACAO[x.status] || "aberta", forma: FORMA[x.billingType] || x.billingType || "",
+  pagaEm: PAGA.has(x.status) ? String(x.paymentDate || x.clientPaymentDate || x.confirmedDate || "").slice(0, 10) : "",
+  link: x.invoiceUrl || "", boleto: x.billingType === "BOLETO" ? x.bankSlipUrl || "" : "", ...(extra ? { extra: true } : {})
+});
+
+/** Cobranças extras do pedido (opcionais acrescentados depois de já ter pagamento), na ordem em que foram criadas */
+export const extrasDe = (p) => Object.entries(p?.asaas?.extras || {}).sort((a, b) => (a[1].criadoEm || 0) - (b[1].criadoEm || 0));
+export const extrasCent = (p) => extrasDe(p).reduce((s, [, x]) => s + (x.valorCent || 0), 0);
+
 export async function parcelasAsaas(p) {
   const a = p.asaas || {};
   let lista = [];
   if (a.installment) lista = (await asaas("GET", `/installments/${a.installment}/payments?limit=100`))?.data || [];
   else if (a.payment) lista = [await asaas("GET", `/payments/${a.payment}`)];
-  return lista.filter((x) => x && !x.deleted).map((x) => ({
-    id: x.id || "", numero: x.installmentNumber || 1, valorCent: R.centavos(x.value), vencimento: x.dueDate || "",
-    situacao: SITUACAO[x.status] || "aberta", forma: FORMA[x.billingType] || x.billingType || "",
-    pagaEm: PAGA.has(x.status) ? String(x.paymentDate || x.clientPaymentDate || x.confirmedDate || "").slice(0, 10) : "",
-    link: x.invoiceUrl || "", boleto: x.billingType === "BOLETO" ? x.bankSlipUrl || "" : ""
-  })).sort((a2, b) => a2.numero - b.numero);
+  const base = lista.filter((x) => x && !x.deleted).map((x) => parcelaDe(x, x.installmentNumber || 1)).sort((a2, b) => a2.numero - b.numero);
+  const extras = [];
+  for (const [id] of extrasDe(p)) {
+    const x = await asaas("GET", `/payments/${id}`).catch((e) => { if (e.status === 404) return null; throw e; });
+    if (x && !x.deleted) extras.push(parcelaDe(x, base.length + extras.length + 1, true));
+  }
+  return [...base, ...extras];
 }
 
 /** Se o Asaas não responder, mostra o que o sistema já sabe (pagamentos recebidos pelo webhook) */
 export function parcelasDoSistema(p, hoje = R.hojeBR()) {
   const n = p.parcelas || 1;
-  const valores = R.dividir(p.totalCent || 0, n);
-  const pagos = Object.values(p.pagamentos || {}).filter((x) => !x.aposEncerrar).sort((a, b) => (a.numero || 1) - (b.numero || 1));
+  const valores = R.dividir(Math.max(0, (p.totalCent || 0) - extrasCent(p)), n);
+  const todos = Object.entries(p.pagamentos || {}).filter(([, x]) => !x.aposEncerrar);
+  const pagos = todos.filter(([id, x]) => !x.extra && !p.asaas?.extras?.[id]).map(([, x]) => x).sort((a, b) => (a.numero || 1) - (b.numero || 1));
   const encerrado = ["expirado", "cancelado"].includes(p.status);
-  return valores.map((v, i) => {
+  const situacaoDe = (pg, vencimento) => (pg ? "paga" : encerrado ? "cancelada" : vencimento && vencimento < hoje ? "vencida" : "aberta");
+  const base = valores.map((v, i) => {
     const pg = pagos.find((x) => (x.numero || 1) === i + 1);
     const vencimento = p.forma === "BOLETO" && p.vencimento ? R.somarMeses(p.vencimento, i) : p.vencimento || "";
-    const situacao = pg ? "paga" : encerrado ? "cancelada" : vencimento && vencimento < hoje ? "vencida" : "aberta";
-    return { numero: i + 1, valorCent: v, vencimento, situacao, forma: FORMA[p.forma] || "",
+    return { numero: i + 1, valorCent: v, vencimento, situacao: situacaoDe(pg, vencimento), forma: FORMA[p.forma] || "",
       pagaEm: pg?.data || "", link: i === 0 && !pg ? p.asaas?.invoiceUrl || "" : "", boleto: "" };
   });
+  const extras = extrasDe(p).map(([id, x], i) => {
+    const pg = p.pagamentos?.[id] && !p.pagamentos[id].aposEncerrar ? p.pagamentos[id] : null;
+    return { id, numero: n + i + 1, valorCent: x.valorCent || 0, vencimento: x.vencimento || "", situacao: situacaoDe(pg, x.vencimento), forma: "A escolher",
+      pagaEm: pg?.data || "", link: pg ? "" : x.invoiceUrl || "", boleto: "", extra: true };
+  });
+  return [...base, ...extras];
 }
 
 /** Parcelas do pedido + de onde vieram ("asaas" ou "sistema") */

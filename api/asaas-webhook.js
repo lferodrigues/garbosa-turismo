@@ -71,10 +71,11 @@ async function registrarPagamento(info, pay) {
   }
   const ja = (await d.ref(`pedidos/${own}/${exId}/${pedidoId}/pagamentos/${pay.id}`).get()).val();
   if (ja) return d.ref(`pedidos/${own}/${exId}/${pedidoId}/pagamentos/${pay.id}/status`).set(pay.status); // CONFIRMED → RECEIVED do cartão
-  const parcela = pay.installmentNumber ? ` · parcela ${pay.installmentNumber}/${ped.parcelas}` : "";
+  const extra = !!ped.asaas?.extras?.[pay.id];   // cobrança dos opcionais acrescentados depois da compra
+  const parcela = extra ? " · opcionais acrescentados" : pay.installmentNumber ? ` · parcela ${pay.installmentNumber}/${ped.parcelas}` : "";
   const data = String(pay.paymentDate || pay.clientPaymentDate || pay.confirmedDate || R.hojeBR()).slice(0, 10);
   const partes = repartir(valorCent, ped.viajantes);
-  const upd = { [`pedidos/${own}/${exId}/${pedidoId}/pagamentos/${pay.id}`]: { valorCent, status: pay.status, data, numero: pay.installmentNumber || 1 } };
+  const upd = { [`pedidos/${own}/${exId}/${pedidoId}/pagamentos/${pay.id}`]: { valorCent, status: pay.status, data, numero: pay.installmentNumber || 1, ...(extra ? { extra: true } : {}) } };
   for (const [vid, parte] of Object.entries(partes)) {
     if (!parte || !(await d.ref(`viajantes/${own}/${exId}/${vid}/nome`).get()).exists()) continue;
     upd[`viajantes/${own}/${exId}/${vid}/pagamentos/${pay.id}`] = {
