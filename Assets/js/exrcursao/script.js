@@ -50,7 +50,7 @@
             <p>${estado === "carregando" ? "Carregando as excursões…"
                 : estado === "erro" ? "Não foi possível carregar as excursões agora. Tente de novo em instantes ou fale com a gente pelo WhatsApp."
                 : "Nenhuma excursão disponível no momento. Fale com a gente pelo WhatsApp para saber das próximas!"}</p>
-            ${estado !== "carregando" ? `<a class="gt-btn gt-btn-roxo" href="https://wa.me/5532999874657" target="_blank" rel="noopener"><i class="fa-brands fa-whatsapp"></i> Falar no WhatsApp</a>` : ""}
+            ${estado !== "carregando" ? `<a class="gt-btn gt-btn-roxo" href="https://wa.me/5532984131162" target="_blank" rel="noopener"><i class="fa-brands fa-whatsapp"></i> Falar no WhatsApp</a>` : ""}
           </div>`;
         grade.querySelectorAll("img[data-raw]").forEach((img) =>
             img.addEventListener("error", () => { if (img.dataset.raw && img.src !== img.dataset.raw) img.src = img.dataset.raw; }, { once: true }));
