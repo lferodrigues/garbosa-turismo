@@ -221,3 +221,14 @@ test("dependentesPorTitular: só titular presente na lista ganha o botão", () =
   ];
   assert.deepEqual(R.dependentesPorTitular(lista), { edson: ["ana"], priscila: ["ayla"] });
 });
+
+test("guias por veículo: conta só os marcados como guia, sem repetir e sem o próprio viajante", async () => {
+  const { guiasNoVeiculo, MAX_GUIAS_VEICULO } = await import("../sistema/js/venda-regras.js");
+  assert.equal(MAX_GUIAS_VEICULO, 6);
+  const viaj = { a: { guia: true }, b: { guia: true }, c: {}, d: { guia: false } };
+  const mapa = { 1: "a", 2: "b", 3: "c", 4: "d", 5: null };
+  assert.equal(guiasNoVeiculo(mapa, viaj), 2);
+  assert.equal(guiasNoVeiculo(mapa, viaj, "a"), 1);
+  assert.equal(guiasNoVeiculo({}, viaj), 0);
+  assert.equal(guiasNoVeiculo(undefined, viaj), 0);
+});

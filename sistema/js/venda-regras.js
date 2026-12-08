@@ -19,6 +19,7 @@ export const MAX_PARCELAS = 6;
 export const MIN_PARCELA = 5;          // R$ — menor cobrança/parcela aceita pelo Asaas
 export const IDADE_COLO = 5;           // até esta idade (na data da saída) pode ir no colo
 export const MAX_PESSOAS = 20;         // por compra
+export const MAX_GUIAS_VEICULO = 6;    // guias (isentos de pagamento) por veículo
 
 export const FORMAS = {
   PIX: "Pix à vista",
@@ -326,6 +327,11 @@ export function opcoesPagamento(venda, dataSaida, totalCent, hoje = hojeBR()) {
     while (boleto < max && (!dataSaida || somarMeses(venc, boleto) < dataSaida) && cabe(boleto + 1)) boleto++;
   }
   return { PIX: 1, CREDIT_CARD: cartao, BOLETO: boleto, primeiroVencimento: venc };
+}
+
+/** Quantos guias já estão sentados num veículo (mapa { poltrona: vid }), sem contar o viajante "exceto" */
+export function guiasNoVeiculo(mapaVeiculo, viajantes, exceto = null) {
+  return new Set(Object.values(mapaVeiculo || {}).filter((vid) => vid && vid !== exceto && viajantes?.[vid]?.guia === true)).size;
 }
 
 /** Texto da forma de pagamento do pedido: "Pix", "Boleto 3x", "Cartão de crédito à vista"… */

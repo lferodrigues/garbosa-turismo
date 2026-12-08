@@ -1182,6 +1182,7 @@ input:-webkit-autofill{-webkit-text-fill-color:#fff;-webkit-box-shadow:0 0 0 40p
 .cp-opc-item:has(input:checked){background:#ecfaf2;border-color:#9fdcbc}
 .cp-tag.opc{background:#dcf5ea;color:#13734f}
 .pill-opc{background:#e7e4ff;color:var(--primary)}
+.pill-guia{background:#fff1d6;color:#8a5a00}
 .opc-escolha{display:grid;gap:6px;background:#fafaff;border:1px solid var(--line);border-radius:12px;padding:10px 12px}
 .opc-escolha>span{font-size:.82rem;font-weight:600;color:var(--primary)}
 .opc-escolha .check{margin:0;font-size:.88rem}

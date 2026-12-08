@@ -1,6 +1,6 @@
 // Conferência de embarque: lê o QR Code da passagem, anota cada leitura e avisa quando todos estão a bordo.
 // Grava direto no banco do navegador: sem sinal, a leitura fica na fila até a conexão voltar (enquanto a página seguir aberta).
-import * as R from "./venda-regras.js?v=28";
+import * as R from "./venda-regras.js?v=29";
 import { iniciarLeitor } from "./leitor-qr.js?v=1";
 
 const REPETE_MS = 4000; // o mesmo QR parado na frente da câmera conta uma vez só

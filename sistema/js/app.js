@@ -2,7 +2,7 @@ import { auth, db, ADMIN_EMAIL, authSecundario } from "./firebase.js?v=8";
 import { baixarXLSX, baixarPDF, baixarPDFPoltronas, carregarXLSX, nomeArquivo } from "./exportar.js?v=11";
 import { baixarDOCXPoltronas } from "./docx.js?v=1";
 import { apiCertidao, htmlFoto, ligarFoto } from "./certidao-foto.js?v=2";
-import * as R from "./venda-regras.js?v=28";
+import * as R from "./venda-regras.js?v=29";
 import { criarConferencia } from "./embarque.js?v=1";
 import { htmlOnibus } from "./mapa-onibus.js?v=3";
 import { montarVitrine, AVISO_VEICULOS, CATEGORIAS_VEICULO, ITENS_VEICULO } from "./vitrine.js?v=10";
@@ -2134,7 +2134,7 @@ function viewViajantes() {
       <thead><tr><th>#</th><th>Nome completo</th><th>Documento</th><th>Telefone</th><th>Idade</th><th>Pagamento</th><th>Poltrona</th><th></th></tr></thead>
       <tbody>${lista.map(([pid, p], i) => `<tr${p.responsavel ? ` class="dep${oculto.has(pid) ? " hidden" : ""}"` : ""}>
         <td>${i + 1}</td>
-        <td><strong>${nomeZap(pid, p.nome)}</strong>${botaoDeps(pid)}${p.colo ? ` <span class="pill pill-yellow">colo</span>` : ""}${p.origem === "link" ? ` <span class="pill pill-link" title="Cadastrado pelo link">link</span>` : ""}${p.origem === "planilha" ? ` <span class="pill" title="Importado de planilha">planilha</span>` : ""}${p.origem === "poltrona" ? ` <span class="pill pill-link" title="Escolheu a poltrona pelo link rápido (nome e RG)"><i class="fa-solid fa-chair"></i> poltrona</span>` : ""}${p.origem === "reserva" ? ` <span class="pill pill-link" title="Reservou a poltrona pelo link (pagamento a combinar)"><i class="fa-solid fa-couch"></i> reserva</span>` : ""}${p.origem === "venda" ? ` <span class="pill pill-online st-${STATUS_PEDIDO[p.statusVenda]?.cls || "pendente"}" title="Compra online (Asaas) — ${esc(STATUS_PEDIDO[p.statusVenda]?.nome || "")}"><i class="fa-solid fa-cart-shopping"></i> online</span>` : ""}${Object.values(p.opcionais || {}).map((o) => ` <span class="pill pill-opc" title="Opcional: ${esc(o.titulo)} (${brl(o.valor)})"><i class="fa-solid fa-square-plus"></i> ${esc(o.titulo)}</span>`).join("")}${p.obs ? `<br><small class="muted">${esc(p.obs)}</small>` : ""}</td>
+        <td><strong>${nomeZap(pid, p.nome)}</strong>${botaoDeps(pid)}${p.colo ? ` <span class="pill pill-yellow">colo</span>` : ""}${p.guia ? ` <span class="pill pill-guia" title="Guia — isento de pagamento"><i class="fa-solid fa-flag"></i> guia</span>` : ""}${p.origem === "link" ? ` <span class="pill pill-link" title="Cadastrado pelo link">link</span>` : ""}${p.origem === "planilha" ? ` <span class="pill" title="Importado de planilha">planilha</span>` : ""}${p.origem === "poltrona" ? ` <span class="pill pill-link" title="Escolheu a poltrona pelo link rápido (nome e RG)"><i class="fa-solid fa-chair"></i> poltrona</span>` : ""}${p.origem === "reserva" ? ` <span class="pill pill-link" title="Reservou a poltrona pelo link (pagamento a combinar)"><i class="fa-solid fa-couch"></i> reserva</span>` : ""}${p.origem === "venda" ? ` <span class="pill pill-online st-${STATUS_PEDIDO[p.statusVenda]?.cls || "pendente"}" title="Compra online (Asaas) — ${esc(STATUS_PEDIDO[p.statusVenda]?.nome || "")}"><i class="fa-solid fa-cart-shopping"></i> online</span>` : ""}${Object.values(p.opcionais || {}).map((o) => ` <span class="pill pill-opc" title="Opcional: ${esc(o.titulo)} (${brl(o.valor)})"><i class="fa-solid fa-square-plus"></i> ${esc(o.titulo)}</span>`).join("")}${p.obs ? `<br><small class="muted">${esc(p.obs)}</small>` : ""}</td>
         <td><small class="muted">${esc(DOCS[p.docTipo] || p.docTipo)}</small><br>${esc(p.docNumero)}</td>
         <td>${esc(p.telefone)}</td>
         <td>${esc(p.idade ?? "—")}</td>
@@ -2262,6 +2262,16 @@ function formViajante(exId, pid = null) {
     const d = lerForm(f);
     const dados = { nome: d.nome, docTipo: d.docTipo, docNumero: d.docNumero, telefone: d.telefone, idade: d.idade === "" ? null : (parseInt(d.idade, 10) || 0), colo: !!d.colo,
       valor: num(d.valor), formaPagamento: d.formaPagamento || null, obs: d.obs || null };
+    // guia: não paga (valor zero) e ocupa poltrona; no máximo MAX_GUIAS_VEICULO por veículo
+    const guia = !!d.guia && p.origem !== "venda";
+    if (p.origem !== "venda") dados.guia = guia || null;
+    if (guia) {
+      Object.assign(dados, { valor: 0, colo: false, formaPagamento: null });
+      const pos = pid && poltronaDe(exId, pid);
+      if (pos && R.guiasNoVeiculo(S.poltronas[exId]?.[pos.vk], S.viajantes[exId], pid) >= R.MAX_GUIAS_VEICULO) {
+        return toast(`Este veículo já tem ${R.MAX_GUIAS_VEICULO} guias. Mude ${esc(d.nome.split(" ")[0])} de veículo antes de marcar como guia.`, "erro");
+      }
+    }
     if ((opcsEx.length || p.opcionais) && !(p.origem === "venda" && p.pedido)) {   // compra online: só pelo Financeiro (ajusta o Asaas)
       // opcionais escolhidos (guarda título e valor); os que a agência já tirou da excursão continuam como estavam
       const atuais = Object.fromEntries(Object.entries(p.opcionais || {}).filter(([oid]) => !opcsEx.some((o) => o.id === oid)));
@@ -2295,6 +2305,7 @@ function formViajante(exId, pid = null) {
       <label>Telefone<input name="telefone" data-mask="tel" inputmode="tel" required value="${esc(p.telefone)}" placeholder="(32) 99999-9999"></label>
       <label>Idade<input type="number" min="0" max="120" name="idade" id="pIdade" value="${esc(p.idade)}"></label>
       <label class="check span2"><input type="checkbox" name="colo" id="pColo" ${p.colo ? "checked" : ""}> Criança de colo (não ocupa poltrona)</label>
+      <label class="check span2" title="${p.origem === "venda" ? "Compra online não pode virar guia" : ""}"><input type="checkbox" name="guia" id="pGuia" ${p.guia ? "checked" : ""} ${p.origem === "venda" ? "disabled" : ""}> <span><i class="fa-solid fa-flag"></i> Guia — isento de pagamento <small class="muted">(até ${R.MAX_GUIAS_VEICULO} por veículo)</small></span></label>
       ${opcsEx.length ? `<div class="span2 opc-escolha" id="pOpcs"><span><i class="fa-solid fa-square-plus"></i> Opcionais</span>
         ${p.origem === "venda" && p.pedido ? `<small class="muted">Compra online: para acrescentar ou tirar opcionais use o botão <i class="fa-solid fa-square-plus"></i> no <strong>Financeiro</strong> (ele ajusta a cobrança no Asaas).</small>` : ""}
         ${opcsEx.map((o) => `<label class="check"><input type="checkbox" data-opc-id="${esc(o.id)}" ${p.opcionais?.[o.id] ? "checked" : ""} ${p.origem === "venda" && p.pedido ? "disabled" : ""}> ${esc(o.titulo)} <small class="muted">+ ${brl(R.reais(o.valorCent))}</small></label>`).join("")}</div>` : ""}
@@ -2304,13 +2315,23 @@ function formViajante(exId, pid = null) {
     </form>`, botoes);
   let valorMexido = !!pid;
   $("#pValor").addEventListener("input", () => { valorMexido = true; });
-  const recalc = () => { if (!valorMexido) $("#pValor").value = arred(valorPadrao(exId, $("#pColo").checked, $("#pIdade").value) + somaOpc(opcMarcados())); };
+  const ehGuia = () => !!$("#pGuia")?.checked;
+  const recalc = () => { if (ehGuia()) { $("#pValor").value = 0; return; } if (!valorMexido) $("#pValor").value = arred(valorPadrao(exId, $("#pColo").checked, $("#pIdade").value) + somaOpc(opcMarcados())); };
+  const verGuia = () => {
+    const g = ehGuia();
+    $("#pValor").readOnly = g;
+    $("#pValor").title = g ? "Guia é isento de pagamento" : "";
+    if (g) { $("#pColo").checked = false; $("#pValor").value = 0; }
+  };
+  $("#pGuia").addEventListener("change", () => { if (!ehGuia()) valorMexido = false; verGuia(); recalc(); });
+  verGuia();
   // marcar/desmarcar um opcional soma/tira o valor dele do "Valor a pagar"
   $$("#pOpcs [data-opc-id]").forEach((c) => c.addEventListener("change", () => {
     const o = opcsEx.find((x) => x.id === c.dataset.opcId);
+    if (ehGuia()) return;   // guia não paga nem os opcionais
     $("#pValor").value = arred(num($("#pValor").value) + (c.checked ? 1 : -1) * R.reais(o.valorCent));
   }));
-  $("#pColo").addEventListener("change", recalc);
+  $("#pColo").addEventListener("change", () => { if ($("#pColo").checked && ehGuia()) { $("#pGuia").checked = false; verGuia(); } recalc(); });
   $("#pIdade").addEventListener("input", recalc);
   const sug = () => { if (!pid && $("#pIdade").value !== "" && num($("#pIdade").value) <= 5 && $("#pDoc").value === "CERTIDAO") { $("#pColo").checked = true; if (!valorMexido) $("#pValor").value = arred(valorPadrao(exId, true) + somaOpc(opcMarcados())); } };
   $("#pIdade").addEventListener("change", sug);
@@ -2426,7 +2447,7 @@ function viewPoltronas() {
   // Compras online ficam como estão (o valor já foi cobrado no Asaas).
   const ajusteLeito = (upd, pid, de, para) => {
     const p = S.viajantes[exId]?.[pid];
-    if (!p || p.origem === "venda" || p.colo) return;
+    if (!p || p.origem === "venda" || p.colo || p.guia) return;   // guia continua isento
     const tipo = (a) => ex.veiculos?.[a?.vk]?.tipo;
     const dif = R.extraPoltronaCent(tipo(para), para?.n) - R.extraPoltronaCent(tipo(de), de?.n);
     if (dif) upd[`viajantes/${own}/${exId}/${pid}/valor`] = R.reais(R.centavos(p.valor) + dif);
@@ -2434,6 +2455,10 @@ function viewPoltronas() {
   const salvarPos = async (pid, n) => {
     const upd = {};
     const ant = poltronaDe(exId, pid);
+    if (S.viajantes[exId]?.[pid]?.guia && ant?.vk !== vk && R.guiasNoVeiculo(mapa, S.viajantes[exId], pid) >= R.MAX_GUIAS_VEICULO) {
+      S.passSel = null; render();
+      return toast(`Este veículo já tem ${R.MAX_GUIAS_VEICULO} guias (limite por veículo).`, "erro");
+    }
     if (ant) upd[`${base}/${ant.vk}/${ant.n}`] = null;
     upd[`${base}/${vk}/${n}`] = pid;
     ajusteLeito(upd, pid, ant, { vk, n });
@@ -2473,13 +2498,17 @@ function viewPoltronas() {
     // ônibus com embarque próprio (ex.: Descoberto) só recebe quem tem CEP da cidade dele; quem é de lá vai primeiro para ele
     const cepViaj = (pid) => { const p = S.viajantes[exId]?.[pid]; return p?.cep || p?.endereco?.cep || ""; };
     const ordemVs = [...vs].sort(([, a], [, b]) => Number(!!R.embarqueDe(b)) - Number(!!R.embarqueDe(a)));
+    const guias = {};   // guias por veículo (no máximo R.MAX_GUIAS_VEICULO)
+    const ehGuiaV = (pid) => S.viajantes[exId]?.[pid]?.guia === true;
     const colocar = (k, x, pode) => {
       const m = (S.poltronas[exId] || {})[k] || {};
+      if (guias[k] === undefined) guias[k] = R.guiasNoVeiculo(m, S.viajantes[exId]);
       for (let n = 1; n <= veic(x.tipo).cap; n++) {
         if (m[n] || upd[`${base}/${k}/${n}`]) continue;
-        const idx = livres.findIndex(pode);
+        const idx = livres.findIndex((pid) => pode(pid) && (!ehGuiaV(pid) || guias[k] < R.MAX_GUIAS_VEICULO));
         if (idx < 0) break;
         const pid = livres.splice(idx, 1)[0];
+        if (ehGuiaV(pid)) guias[k]++;
         upd[`${base}/${k}/${n}`] = pid; ajusteLeito(upd, pid, null, { vk: k, n });
       }
     };
@@ -3153,6 +3182,7 @@ function valorPadrao(exId, colo, idade = null) {
 const pagoDe = (p) => Object.values(p?.pagamentos || {}).reduce((s, x) => s + num(x.valor), 0);
 function statusPag(p) {
   const valor = num(p.valor), pago = pagoDe(p);
+  if (p.guia && valor <= 0) return { id: "isento", nome: "Guia" };
   if (valor <= 0) return pago > 0 ? { id: "pago", nome: "Pago" } : { id: "isento", nome: "Sem valor" };
   if (pago >= valor - 0.009) return { id: "pago", nome: "Pago" };
   if (pago > 0) return { id: "parcial", nome: "Parcial" };
@@ -3643,7 +3673,7 @@ function viewFinanceiro() {
         const pago = pagoDe(p), saldo = Math.max(0, num(p.valor) - pago), tel = soDig(p.telefone);
         return `<tr${p.responsavel ? ` class="dep"` : ""}>
           <td>${i + 1}</td>
-          <td><strong>${nomeZap(pid, p.nome)}</strong>${p.colo ? ` <span class="pill pill-yellow">colo</span>` : ""}<br><small class="muted">${esc(p.telefone || "")}</small></td>
+          <td><strong>${nomeZap(pid, p.nome)}</strong>${p.colo ? ` <span class="pill pill-yellow">colo</span>` : ""}${p.guia ? ` <span class="pill pill-guia" title="Guia — isento de pagamento"><i class="fa-solid fa-flag"></i> guia</span>` : ""}<br><small class="muted">${esc(p.telefone || "")}</small></td>
           <td>${esc(p.formaPagamento || "—")}</td>
           <td>${brl(p.valor)}</td>
           <td class="money">${brl(pago)}</td>
@@ -3717,7 +3747,7 @@ async function formOpcionaisFin(exId, pid) {
     if (!["aguardando", "parcial", "pago"].includes(ped.status)) return toast("Esta compra online está encerrada (cancelada ou expirada).", "erro");
   }
   const pagou = ped && ((ped.recebidoCent || 0) > 0 || ped.status !== "aguardando");
-  const aviso = !online ? `O valor a pagar de ${esc(p.nome.split(" ")[0])} muda pela diferença.`
+  const aviso = !online ? (p.guia ? `${esc(p.nome.split(" ")[0])} é guia: os opcionais ficam registrados, mas o valor continua zero.` : `O valor a pagar de ${esc(p.nome.split(" ")[0])} muda pela diferença.`)
     : !pagou ? `<strong>Compra online #${esc(p.pedido.slice(-6).toUpperCase())}</strong> sem pagamento: a cobrança é <strong>refeita no Asaas</strong> com o novo total (${esc(ped.formaTxt || "")}). O cliente recebe a cobrança nova e a anterior deixa de valer.`
     : `<strong>Compra online #${esc(p.pedido.slice(-6).toUpperCase())}</strong> com pagamento (recebido ${brlC(ped.recebidoCent)} de ${brlC(ped.totalCent)}).
        <br>• Acrescentar: o cliente recebe uma <strong>cobrança extra</strong> da diferença (Pix, boleto ou cartão).
@@ -3729,7 +3759,7 @@ async function formOpcionaisFin(exId, pid) {
       ${lista.map((o) => `<label class="check"><input type="checkbox" data-opc="${esc(o.id)}" data-cent="${o.valorCent}" data-tinha="${o.tem ? 1 : 0}" ${o.tem ? "checked" : ""}>
         ${esc(o.titulo)} <small class="muted">${o.valorCent ? `+ ${brlC(o.valorCent)}` : "sem custo"}${o.saiu ? " · não está mais na excursão" : ""}</small></label>`).join("") || `<small class="muted">Esta excursão não tem opcionais cadastrados.</small>`}
     </div>
-    <div class="dl" style="margin-top:12px">${linha("Valor atual do viajante", brlC(atualCent))}${linha("Diferença", `<span id="finOpcDif">${brlC(0)}</span>`)}${linha("Novo valor", `<strong class="money" id="finOpcNovo">${brlC(atualCent)}</strong>`)}</div>`, [
+    <div class="dl" style="margin-top:12px">${linha("Valor atual do viajante", brlC(atualCent))}${linha("Diferença", `<span id="finOpcDif">${brlC(0)}</span>`)}${p.guia ? "" : linha("Novo valor", `<strong class="money" id="finOpcNovo">${brlC(atualCent)}</strong>`)}</div>`, [
     { html: "Cancelar", acao: fecharModal },
     { html: `<i class="fa-solid fa-floppy-disk"></i> Salvar opcionais`, classe: "btn-primary", acao: async (ev) => {
       const caixas = $$("#finOpcs [data-opc]");
@@ -3752,7 +3782,7 @@ async function formOpcionaisFin(exId, pid) {
         } else {
           const reg = {};
           lista.filter((o) => ids.includes(o.id)).forEach((o) => { reg[o.id] = tem[o.id] || { titulo: o.titulo.slice(0, 80), valor: R.reais(o.valorCent) }; });
-          await update(ref(db, `viajantes/${own}/${exId}/${pid}`), { opcionais: Object.keys(reg).length ? reg : null, valor: R.reais(Math.max(0, atualCent + diferenca())) });
+          await update(ref(db, `viajantes/${own}/${exId}/${pid}`), { opcionais: Object.keys(reg).length ? reg : null, valor: p.guia ? 0 : R.reais(Math.max(0, atualCent + diferenca())) });
           fecharModal();
           toast("Opcionais e valor atualizados");
         }
@@ -3763,7 +3793,7 @@ async function formOpcionaisFin(exId, pid) {
   $("#finOpcs").addEventListener("change", () => {
     const dif = diferenca();
     $("#finOpcDif").textContent = `${dif < 0 ? "− " : dif > 0 ? "+ " : ""}${brlC(Math.abs(dif))}`;
-    $("#finOpcNovo").textContent = brlC(Math.max(0, atualCent + dif));
+    if ($("#finOpcNovo")) $("#finOpcNovo").textContent = brlC(Math.max(0, atualCent + dif));
   });
 }
 

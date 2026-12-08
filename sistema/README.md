@@ -194,6 +194,14 @@ vendasCpf/{exId}/{cpf}                 pedido aguardando pagamento do titular (s
 asaasEventos/{id}                      eventos do webhook já processados (só servidor)
 ```
 
+## Guia (isento de pagamento)
+- Em **Editar viajante** (painel), a caixinha **Guia** marca o viajante como guia: valor a pagar zero (travado), sem forma de
+  pagamento, nunca é criança de colo; os opcionais ficam registrados sem cobrar. Selo "guia" em Viajantes e Financeiro;
+  situação "Guia". Campo `viajantes/{uid}/{exId}/{vid}/guia = true`.
+- Guia ocupa poltrona. **No máximo 6 guias por veículo** (`R.MAX_GUIAS_VEICULO`): conferido ao marcar a caixinha (se já
+  estiver sentado num veículo cheio de guias), ao colocar na poltrona (clique ou arrastar) e na distribuição automática.
+- Compra online não vira guia (a caixinha fica desabilitada). Poltrona leito não soma os R$ 20 no guia.
+
 ## Área do viajante (conta, pré-cadastro e Minhas viagens)
 - Para comprar pelo link, o viajante entra na conta (e-mail/senha ou Google). **Na primeira vez** cria a conta e faz o
   **pré-cadastro** (nome, CPF, RG, nascimento, e-mail, WhatsApp e endereço). O titular da compra é sempre o dono da conta.
