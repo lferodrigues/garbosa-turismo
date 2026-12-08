@@ -3649,7 +3649,6 @@ function viewFinanceiro() {
   const termo = S.finBusca.toLowerCase();
   const lista = todos.filter(([, p]) => (!S.finFiltro || statusPag(p).id === S.finFiltro) && (!termo || p.nome.toLowerCase().includes(termo)));
   const liberadas = R.passagensLiberadas(todos);
-  const temOpc = R.opcionaisDe(ex).length > 0;
 
   $("#workspace").innerHTML = `
   <section class="panel">
@@ -3684,7 +3683,8 @@ function viewFinanceiro() {
             <button class="ic" title="Registrar pagamento" data-a="pag" data-id="${pid}"><i class="fa-solid fa-plus"></i></button>
             ${saldo > 0 ? `<button class="ic" title="Marcar como pago (quitar)" data-a="quitar" data-id="${pid}"><i class="fa-solid fa-check-double"></i></button>` : ""}
             <button class="ic" title="Histórico e valor" data-a="hist" data-id="${pid}"><i class="fa-solid fa-clock-rotate-left"></i></button>
-            ${temOpc || p.opcionais ? `<button class="ic" title="Acrescentar ou tirar opcionais${p.origem === "venda" ? " (ajusta no Asaas)" : ""}" data-a="opc" data-id="${pid}"><i class="fa-solid fa-square-plus"></i></button>` : ""}
+            <button class="ic ic-txt" title="Acrescentar ou tirar opcionais${p.origem === "venda" ? " (ajusta a cobrança no Asaas)" : ""}" data-a="opc" data-id="${pid}"><i class="fa-solid fa-square-plus"></i><span>Opcionais</span></button>
+            ${p.origem === "venda" ? "" : `<button class="ic ic-txt ${p.guia ? "ativo" : ""}" title="${p.guia ? "Tirar de guia (volta a pagar)" : "Marcar como guia (isento de pagamento)"}" data-a="guia" data-id="${pid}"><i class="fa-solid fa-flag"></i><span>${p.guia ? "Guia ✓" : "Guia"}</span></button>`}
             <button class="ic danger" title="Excluir viajante${p.origem === "venda" ? " (cancela no Asaas)" : ""}" data-a="delv" data-id="${pid}"><i class="fa-solid fa-trash"></i></button>
             ${saldo > 0 && tel.length >= 10 ? linkCobrar(tel, `Olá, ${p.nome.split(" ")[0]}! Passando para lembrar do saldo de ${brl(saldo)} da excursão ${ex.destino} (${fData(ex.dataSaida)}).`, p.pedido) : ""}
           </td></tr>`;
@@ -3707,6 +3707,7 @@ function viewFinanceiro() {
     if (b.dataset.a === "pag") formPagamento(exId, pid);
     if (b.dataset.a === "hist") historicoPagamentos(exId, pid);
     if (b.dataset.a === "opc") formOpcionaisFin(exId, pid);
+    if (b.dataset.a === "guia") alternarGuia(exId, pid);
     if (b.dataset.a === "delv") excluirViajante(exId, pid);
     if (b.dataset.a === "passagem") enviarPassagem(exId, pid);
     if (b.dataset.a === "quitar") {
@@ -3739,6 +3740,12 @@ async function formOpcionaisFin(exId, pid) {
   const preco = (o) => Math.max(0, R.centavos(o?.valor));
   const lista = [...opcsEx.map((o) => ({ id: o.id, titulo: o.titulo, valorCent: tem[o.id] ? preco(tem[o.id]) : o.valorCent, tem: !!tem[o.id] })),
     ...Object.entries(tem).filter(([id]) => !opcsEx.some((o) => o.id === id)).map(([id, o]) => ({ id, titulo: o.titulo || "Opcional", valorCent: preco(o), tem: true, saiu: true }))];
+  if (!lista.length) {
+    return abrirModal(`Opcionais — ${p.nome}`, `<div class="empty"><i class="fa-solid fa-square-plus"></i>
+      <p>A excursão <strong>${esc(ex.destino)}</strong> ainda não tem opcionais cadastrados.</p>
+      <p class="muted">Cadastre em <strong>Excursões → editar a excursão → Opcionais</strong> (ex.: almoço, passeio, camisa). Depois volte aqui para acrescentar ou tirar de cada viajante.</p></div>`,
+      [{ html: "Fechar", acao: fecharModal }, { html: `<i class="fa-solid fa-pen"></i> Editar excursão`, classe: "btn-primary", acao: () => { fecharModal(); formExcursao(exId); } }]);
+  }
   const online = p.origem === "venda" && p.pedido;
   let ped = null;
   if (online) {
@@ -3795,6 +3802,43 @@ async function formOpcionaisFin(exId, pid) {
     $("#finOpcDif").textContent = `${dif < 0 ? "− " : dif > 0 ? "+ " : ""}${brlC(Math.abs(dif))}`;
     if ($("#finOpcNovo")) $("#finOpcNovo").textContent = brlC(Math.max(0, atualCent + dif));
   });
+}
+
+/* ---------- Financeiro: marcar/desmarcar guia (isento de pagamento, até R.MAX_GUIAS_VEICULO por veículo) ---------- */
+function alternarGuia(exId, pid) {
+  const own = dono(exId), ex = S.excursoes[exId], p = S.viajantes[exId]?.[pid];
+  if (!p) return;
+  if (p.origem === "venda") return toast("Compra online não pode virar guia.", "erro");
+  const nome = esc(p.nome.split(" ")[0]);
+  if (!p.guia) {
+    const pos = poltronaDe(exId, pid);
+    if (pos && R.guiasNoVeiculo(S.poltronas[exId]?.[pos.vk], S.viajantes[exId], pid) >= R.MAX_GUIAS_VEICULO) {
+      return toast(`Este veículo já tem ${R.MAX_GUIAS_VEICULO} guias. Mude ${p.nome.split(" ")[0]} de veículo antes de marcar como guia.`, "erro");
+    }
+    const pago = pagoDe(p);
+    return abrirModal("Marcar como guia", `<p><strong>${esc(p.nome)}</strong> passa a ser <strong>guia</strong>: o valor a pagar vira <strong>R$ 0,00</strong> (isento).</p>
+      ${p.colo ? `<p class="muted">Deixa de ser criança de colo (guia ocupa poltrona).</p>` : ""}
+      ${pago ? `<p class="txt-erro">Já foram registrados ${brl(pago)} de pagamento. Se for devolver, registre a devolução à parte.</p>` : ""}
+      <p class="muted">Limite: ${R.MAX_GUIAS_VEICULO} guias por veículo.</p>`, [
+      { html: "Cancelar", acao: fecharModal },
+      { html: `<i class="fa-solid fa-flag"></i> Marcar ${nome} como guia`, classe: "btn-primary", acao: async () => {
+        try { await update(ref(db, `viajantes/${own}/${exId}/${pid}`), { guia: true, valor: 0, formaPagamento: null, colo: false }); fecharModal(); toast(`${p.nome.split(" ")[0]} agora é guia (isento)`); }
+        catch (e) { falha(e); }
+      } }
+    ]);
+  }
+  const pos = poltronaDe(exId, pid);
+  const leito = pos ? R.extraPoltronaCent(ex.veiculos?.[pos.vk]?.tipo, pos.n) : 0;
+  const novo = arred(valorPadrao(exId, false, p.idade) + R.reais(R.opcionaisGuardadosCent(p) + leito));
+  abrirModal("Tirar de guia", `<p><strong>${esc(p.nome)}</strong> deixa de ser guia e volta a pagar.</p>
+    <form id="fTiraGuia" class="form-grid"><label class="span2">Valor a pagar (R$)<input type="number" step="0.01" min="0" name="valor" value="${novo}"></label></form>
+    <p class="muted">Sugestão: valor da excursão${R.opcionaisGuardadosCent(p) ? " + opcionais" : ""}${leito ? " + leito" : ""}.</p>`, [
+    { html: "Cancelar", acao: fecharModal },
+    { html: `<i class="fa-solid fa-check"></i> Tirar de guia`, classe: "btn-primary", acao: async () => {
+      try { await update(ref(db, `viajantes/${own}/${exId}/${pid}`), { guia: null, valor: num(lerForm($("#fTiraGuia")).valor) }); fecharModal(); toast(`${p.nome.split(" ")[0]} não é mais guia`); }
+      catch (e) { falha(e); }
+    } }
+  ]);
 }
 
 async function registrarPagamento(exId, pid, x) {

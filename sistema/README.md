@@ -195,7 +195,8 @@ asaasEventos/{id}                      eventos do webhook já processados (só s
 ```
 
 ## Guia (isento de pagamento)
-- Em **Editar viajante** (painel), a caixinha **Guia** marca o viajante como guia: valor a pagar zero (travado), sem forma de
+- No **Financeiro**, cada viajante tem os botões **Opcionais** e **Guia** (Guia ✓ quando marcado; clicar de novo tira e
+  sugere o valor de volta). O mesmo vale pela caixinha **Guia** em **Editar viajante**. Guia: valor a pagar zero (travado), sem forma de
   pagamento, nunca é criança de colo; os opcionais ficam registrados sem cobrar. Selo "guia" em Viajantes e Financeiro;
   situação "Guia". Campo `viajantes/{uid}/{exId}/{vid}/guia = true`.
 - Guia ocupa poltrona. **No máximo 6 guias por veículo** (`R.MAX_GUIAS_VEICULO`): conferido ao marcar a caixinha (se já
