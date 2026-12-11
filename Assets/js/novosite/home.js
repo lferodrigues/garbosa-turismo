@@ -91,10 +91,32 @@
     }).catch(() => { /* mantém os slides do HTML */ });
   }
 
-  /* parceiros: duplica a lista para o carrossel girar sem emenda */
+  /* parceiros: se todos cabem na tela, ficam parados e centralizados (sem repetir);
+     só quando não cabem a lista é duplicada e o carrossel gira sem emenda */
   const trilho = $("#gtParceiros");
   if (trilho && !window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
-    [...trilho.children].forEach((c) => { const k = c.cloneNode(true); k.setAttribute("aria-hidden", "true"); k.tabIndex = -1; trilho.appendChild(k); });
+    const faixa = trilho.parentElement;
+    const originais = [...trilho.children];
+    const larguraDosCards = () => originais.reduce((t, c) => {
+      const st = getComputedStyle(c);
+      return t + c.offsetWidth + parseFloat(st.marginLeft) + parseFloat(st.marginRight);
+    }, 0);
+    const ajustarParceiros = () => {
+      trilho.querySelectorAll("[data-clone]").forEach((c) => c.remove());
+      const largura = larguraDosCards();
+      const rolar = largura > faixa.clientWidth;
+      faixa.classList.toggle("gt-marquee-rolando", rolar);
+      if (!rolar) { trilho.style.animationDuration = ""; return; }
+      originais.forEach((c) => {
+        const k = c.cloneNode(true);
+        k.dataset.clone = "1"; k.setAttribute("aria-hidden", "true"); k.tabIndex = -1;
+        trilho.appendChild(k);
+      });
+      trilho.style.animationDuration = Math.max(20, largura / 35) + "s"; // ~35 px/s
+    };
+    ajustarParceiros();
+    let tParceiros;
+    window.addEventListener("resize", () => { clearTimeout(tParceiros); tParceiros = setTimeout(ajustarParceiros, 150); });
   }
 
   /* destinos em destaque: as marcadas com ⭐ no Garbosa System → Administrar site; se nenhuma, as primeiras do catálogo.

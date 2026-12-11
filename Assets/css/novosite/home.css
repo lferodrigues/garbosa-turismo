@@ -124,14 +124,23 @@ a{color:inherit}
 
 /* ---------- parceiros ---------- */
 .gt-parceiros{background:linear-gradient(180deg,var(--fundo),#ecebfb);overflow:hidden}
-.gt-marquee{overflow:hidden;-webkit-mask-image:linear-gradient(90deg,transparent,#000 8%,#000 92%,transparent);mask-image:linear-gradient(90deg,transparent,#000 8%,#000 92%,transparent)}
-.gt-marquee-trilho{display:flex;gap:26px;width:max-content;animation:gtRolar 32s linear infinite;padding:10px 0 20px}
-.gt-marquee:hover .gt-marquee-trilho{animation-play-state:paused}
+.gt-marquee{overflow:hidden}
+/* parado (padrão): todos cabem na tela, ficam centralizados e sem repetição */
+.gt-marquee-trilho{display:flex;justify-content:center;flex-wrap:wrap;row-gap:22px;padding:12px 0 24px}
+/* rolando: só quando os cards não cabem; o JS duplica a lista e liga esta classe */
+.gt-marquee-rolando{-webkit-mask-image:linear-gradient(90deg,transparent,#000 6%,#000 94%,transparent);mask-image:linear-gradient(90deg,transparent,#000 6%,#000 94%,transparent)}
+.gt-marquee-rolando .gt-marquee-trilho{flex-wrap:nowrap;justify-content:flex-start;width:max-content;animation:gtRolar 40s linear infinite}
+.gt-marquee-rolando:hover .gt-marquee-trilho{animation-play-state:paused}
 @keyframes gtRolar{to{transform:translateX(-50%)}}
-.gt-parceiro{display:flex;flex-direction:column;align-items:center;gap:10px;width:170px;padding:20px 14px;background:#fff;border-radius:20px;box-shadow:0 8px 24px rgba(21,21,59,.07);text-decoration:none;transition:.25s}
-.gt-parceiro:hover{transform:translateY(-5px);box-shadow:var(--sombra)}
-.gt-parceiro img{width:96px;height:96px;border-radius:50%;object-fit:cover;border:4px solid var(--amarelo)}
-.gt-parceiro span{font-weight:700;font-size:.85rem;color:var(--roxo);text-align:center}
+.gt-parceiro{flex:none;display:flex;flex-direction:column;align-items:center;gap:14px;width:220px;margin:0 14px;padding:28px 18px 24px;background:#fff;border-radius:24px;box-shadow:0 10px 28px rgba(21,21,59,.08);text-decoration:none;transition:.25s}
+.gt-parceiro:hover{transform:translateY(-6px);box-shadow:var(--sombra)}
+.gt-parceiro img{width:140px;height:140px;border-radius:50%;object-fit:cover;border:5px solid var(--amarelo)}
+.gt-parceiro span{font-weight:700;font-size:1rem;color:var(--roxo);text-align:center;line-height:1.3}
+@media(max-width:700px){
+  .gt-parceiro{width:180px;margin:0 10px;padding:22px 14px 20px}
+  .gt-parceiro img{width:116px;height:116px}
+  .gt-parceiro span{font-size:.92rem}
+}
 
 /* ---------- chamada ---------- */
 .gt-cta{background:linear-gradient(120deg,var(--roxo),var(--lilas));color:#fff;padding:44px 0}
@@ -205,7 +214,7 @@ a{color:inherit}
 @media(prefers-reduced-motion:reduce){
   html{scroll-behavior:auto}
   .gt-slide{transition:none}
-  .gt-marquee-trilho{animation:none;flex-wrap:wrap;justify-content:center;width:auto}
+  .gt-marquee-trilho,.gt-marquee-rolando .gt-marquee-trilho{animation:none;flex-wrap:wrap;justify-content:center;width:auto}
 }
 /* selos do Garbosa System: promoção, últimas vagas, esgotado */
 .gt-dest-img .gt-selo{position:absolute;top:12px;right:12px;color:#fff;font-size:.68rem;font-weight:800;padding:4px 10px;border-radius:30px;text-transform:uppercase;letter-spacing:.5px;box-shadow:0 4px 12px rgba(0,0,0,.25)}
