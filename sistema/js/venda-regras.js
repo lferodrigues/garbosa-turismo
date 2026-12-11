@@ -432,6 +432,19 @@ export function familiaDe(lista, vid) {
   const juntos = new Set([tit, ...grupos[tit]]);
   return agruparViajantes(lista.filter(([id]) => juntos.has(id)));
 }
+/**
+ * Busca passageiros pelo documento digitado na conferência (CPF ou RG, com ou sem pontuação).
+ * CPF completo (11 dígitos) compara com o CPF; o resto compara com os dígitos do RG/documento
+ * (RG com letras, como "MG-12.345.678", vale pelos números). Devolve os ids na ordem da lista.
+ */
+export function buscarDocumento(lista, termo) {
+  const t = soDig(termo);
+  if (t.length < 4) return [];
+  return lista.filter(([, p]) => {
+    const cpf = soDig(p?.cpf), docs = [p?.docNumero, p?.rg].map(soDig).filter(Boolean);
+    return (t.length === 11 && cpf === t) || docs.includes(t);
+  }).map(([id]) => id);
+}
 /** Quem deve estar neste veículo e quem falta neste ponto. Colo vai no veículo do titular. */
 export function conferenciaDoPonto(lista, mapa, ex, pontoId, vk) {
   const assento = {}, unico = veiculosDe(ex).length <= 1;

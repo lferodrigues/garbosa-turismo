@@ -273,6 +273,39 @@ asaasEventos/{id}                      eventos do webhook já processados (só s
 - **Cloudflare → Turnstile → o site → Hostnames**: `garbosaturismo.com.br` (e o domínio `.vercel.app`, se testar por ele).
 - O login continua sendo feito pelo Firebase no navegador: o Turnstile barra robôs que usam as telas, não chamadas feitas direto na API do Firebase.
 
+## Verificação (app de conferência de embarque — PWA)
+Endereço: **`garbosaturismo.com.br/verificacao`** (vai para `sistema/verificacao.html`). Dá para instalar no celular
+(Android: menu ⋮ → *Instalar app*; iPhone: Safari → Compartilhar → *Adicionar à Tela de Início*); o app se chama **Verificação**.
+- **Acesso só do administrador** (`contato@feliperodrigues.net`), com e-mail, senha e "Não sou um robô". Outra conta é desconectada na hora.
+  Usa a mesma sessão do Garbosa System: quem já entrou no sistema neste aparelho abre direto.
+- **Escolher a excursão**: lista as próximas (e as de até 2 dias atrás) de todas as agências; as antigas ficam num botão. O app lembra a última excursão aberta.
+- **Ponto e veículo** no topo, com a contagem "x de y embarcados" do veículo escolhido (aviso com som e vibração quando todos estão a bordo).
+- **Verificar**: *Ler QR Code da passagem* (câmera traseira; a tela não apaga enquanto a câmera está ligada) ou **digitar o CPF ou RG**
+  (com ou sem pontuação; `R.buscarDocumento`). Aparece o cartão do passageiro com poltrona, documento, pagamento, opcionais e quem viaja com ele;
+  **Dar baixa** em um ou em todos da família que faltam, e **Desfazer** se errar. QR de passagem sem pagamento não dá baixa sozinho:
+  mostra o aviso e o botão *Dar baixa mesmo assim*. Baixa repetida no mesmo ponto não grava de novo. Poltrona em outro veículo: grava e avisa.
+- **Lista**: Faltam / A bordo / Todos do ponto e veículo, com busca pelo nome e baixa em cada linha.
+- **Mapa**: o mapa do veículo escolhido — verde = a bordo no ponto, amarelo = falta, cinza = vazia; tocar na poltrona abre o passageiro.
+- **Paradas**: embarque e paradas da **ida** e da **volta** (com ordem ▲▼) e o prefixo de cada veículo. É o mesmo cadastro de
+  *Pontos e prefixos* da tela Conferência de embarque do sistema (`excursoes/{uid}/{exId}/conferencia`).
+- As baixas são as mesmas leituras da Conferência de embarque (`viajantes/.../leituras`, com `modo: "qr" | "cpf" | "manual"` e `origem: "verificacao"`),
+  então aparecem no sistema e na planilha de embarque. Vários celulares podem conferir ao mesmo tempo: tudo se atualiza na hora.
+- Sem sinal: o app abre (se já foi aberto antes com internet) e a baixa feita com o app aberto é enviada quando a conexão voltar.
+  A lista de passageiros precisa ter sido carregada com internet.
+- Arquivos: `sistema/verificacao.html`, `sistema/js/verificacao.js`, `sistema/css/verificacao.css`, `sistema/verificacao.webmanifest`.
+
+## Site instalável (PWA) e convite para instalar
+- `manifest.webmanifest` (app **Garbosa**, abre na página inicial, atalhos *Minhas viagens* e *Excursões*) e `sw.js` (service worker na raiz),
+  ligados por `Assets/js/pwa.js` no index, catálogo, fale conosco, contrato, 404 e nas páginas do cliente (`minha-conta`, `comprar`, `reservar`,
+  `poltrona`, `inscricao`, `passagem`, `obrigado`). O Garbosa System (`sistema/index.html`) não tem manifesto.
+- Service worker: páginas e arquivos do site vêm sempre da internet (a cópia guardada só é usada sem sinal); bibliotecas das CDNs ficam guardadas;
+  **`/api` nunca é guardado**. Para forçar todos a baixar tudo de novo, mude `VERSAO` em `sw.js`.
+- **Convite personalizado** (`sistema/js/instalar.js`): aparece depois que a pessoa entra na conta (Área do cliente e página inicial já logada).
+  Android/Chrome: botão **Instalar o app** (pedido do navegador guardado por `pwa.js`); iPhone (Safari): passo a passo Compartilhar → Tela de Início;
+  outros navegadores de celular: passo a passo pelo menu. Não aparece no computador sem o botão do navegador, dentro do app já instalado,
+  nem por 15 dias depois de fechado ("Agora não").
+- Ícones em `Assets/img/app/` (`garbosa-*` e `verificacao-*`, com versões *maskable* e para iPhone).
+
 ## Administrar site (só contato@feliperodrigues.net)
 - Menu **Administração → Administrar site** (e botão na tela inicial do sistema).
 - Adicionar, editar, ocultar, reordenar e remover as excursões do **catálogo (excursoes.html)**;

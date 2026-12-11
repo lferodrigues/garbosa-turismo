@@ -1,0 +1,19 @@
+{
+  "id": "/sistema/verificacao.html",
+  "name": "Garbosa Verificação",
+  "short_name": "Verificação",
+  "description": "Conferência de embarque das excursões: QR Code da passagem ou CPF, paradas e mapa do veículo.",
+  "lang": "pt-BR",
+  "start_url": "/sistema/verificacao.html",
+  "scope": "/sistema/verificacao",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#14046a",
+  "theme_color": "#14046a",
+  "categories": ["travel", "productivity"],
+  "icons": [
+    { "src": "/Assets/img/app/verificacao-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "/Assets/img/app/verificacao-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "/Assets/img/app/verificacao-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}

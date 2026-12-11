@@ -3,7 +3,7 @@ import { baixarXLSX, baixarPDF, baixarPDFPoltronas, carregarXLSX, nomeArquivo } 
 import { baixarDOCXPoltronas } from "./docx.js?v=1";
 import { apiCertidao, htmlFoto, ligarFoto } from "./certidao-foto.js?v=2";
 import * as R from "./venda-regras.js?v=31";
-import { criarConferencia } from "./embarque.js?v=3";
+import { criarConferencia } from "./embarque.js?v=4";
 import { htmlOnibus } from "./mapa-onibus.js?v=3";
 import { montarVitrine, AVISO_VEICULOS, CATEGORIAS_VEICULO, ITENS_VEICULO } from "./vitrine.js?v=11";
 import { mostrarMoldura, tirarMoldura } from "./moldura.js?v=1";

@@ -1,6 +1,7 @@
 // Área do cliente no site: janela de login/cadastro (e-mail e senha ou Google).
 // Depois de entrar, o cliente vai para a tela dele (sistema/minha-conta.html).
-import { aoMudarSessao, telaAcesso } from "../../../sistema/js/conta-viajante.js?v=14";
+import { aoMudarSessao, telaAcesso } from "../../../sistema/js/conta-viajante.js?v=17";
+import { convidarQuandoPuder } from "../../../sistema/js/instalar.js?v=1";
 
 const TELA_CLIENTE = "./sistema/minha-conta.html";
 const link = document.getElementById("linkConta");
@@ -38,4 +39,5 @@ aoMudarSessao((u) => {
     ? `<i class="fa-solid fa-circle-user"></i> Minha conta`
     : `<i class="fa-regular fa-circle-user"></i> Área do cliente`;
   if (u && abrindo) location.href = TELA_CLIENTE;
+  else if (u) convidarQuandoPuder({ nome: String(u.displayName || "").split(" ")[0] });   // já logado no site: convite para instalar o app
 });

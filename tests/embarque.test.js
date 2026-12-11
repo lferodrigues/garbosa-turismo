@@ -52,3 +52,18 @@ test("familiaDe mostra quem viaja junto", () => {
   assert.deepEqual(R.familiaDe(lista, "ana").map(([id]) => id), ["ed", "ana"]);
   assert.deepEqual(R.familiaDe(lista, "jo").map(([id]) => id), ["jo"]);
 });
+
+test("verificação: busca o passageiro pelo CPF ou RG digitado, com ou sem pontuação", () => {
+  const lista = [
+    ["a", { nome: "Ana", cpf: "529.982.247-25", docTipo: "RG", docNumero: "MG-12.345.678" }],
+    ["b", { nome: "Bia", cpf: "", docTipo: "RG", docNumero: "98765432" }],
+    ["c", { nome: "Caio", cpf: "11144477735", rg: "MG 55.444" }]
+  ];
+  assert.deepEqual(R.buscarDocumento(lista, "529.982.247-25"), ["a"]);
+  assert.deepEqual(R.buscarDocumento(lista, "52998224725"), ["a"]);
+  assert.deepEqual(R.buscarDocumento(lista, "12345678"), ["a"]);
+  assert.deepEqual(R.buscarDocumento(lista, "98.765.432"), ["b"]);
+  assert.deepEqual(R.buscarDocumento(lista, "55444"), ["c"]);
+  assert.deepEqual(R.buscarDocumento(lista, "529982"), [], "pedaço do CPF não basta");
+  assert.deepEqual(R.buscarDocumento(lista, "12"), []);
+});

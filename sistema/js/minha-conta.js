@@ -2,6 +2,7 @@
 import * as R from "./venda-regras.js?v=21";
 import { mostrarMoldura } from "./moldura.js?v=1";
 import { htmlOnibus, avisoEmbarque, etiquetaEmbarque } from "./mapa-onibus.js?v=4";
+import { convidarQuandoPuder } from "./instalar.js?v=1";
 import { aoMudarSessao, telaAcesso, formPerfil, lerPerfil, salvarPerfil, sair, api, esc } from "./conta-viajante.js?v=17";
 
 const $ = (s, el = document) => el.querySelector(s);
@@ -47,6 +48,7 @@ aoMudarSessao(async (u) => {
   }
   abrir(aba);
   pronto();
+  convidarQuandoPuder({ nome: String(PERFIL.nome || "").split(" ")[0] });   // convite para instalar o app no celular
 });
 
 function topo() {

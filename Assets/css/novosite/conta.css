@@ -26,3 +26,8 @@
 .gc-modal .hidden{display:none!important}
 .navbar #linkConta{white-space:nowrap}
 @media(max-width:480px){.gc-caixa{padding:26px 18px 20px;border-radius:20px}}
+/* "Não sou um robô" (Cloudflare Turnstile) dentro da janela de login */
+.gc-modal .robo-box{margin:6px 0 12px;min-height:65px}
+.gc-modal .robo-box [data-robo-widget]{width:100%;display:flex;justify-content:center}
+.gc-modal .robo-erro{font-size:.8rem;color:#d64545;margin:6px 0 0;text-align:center}
+.gc-modal .robo-erro.hidden{display:none}

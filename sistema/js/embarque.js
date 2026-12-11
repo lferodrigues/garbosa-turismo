@@ -120,7 +120,7 @@ export function criarConferencia(c) {
     const todas = lista().flatMap(([, p]) => R.leiturasDe(p).map((l) => ({ nome: p.nome, ...l }))).sort((a, b) => a.em - b.em);
     S.exportar = { titulo: `Embarque ${ex().destino} ${c.fData(ex().dataSaida)}`, sub: `${todas.length} leitura(s)`,
       sheets: [{ nome: "Leituras", colunas: ["Passageiro", "Trecho", "Ponto", "Data e hora", "Prefixo", "Registrado por", "Forma"],
-        linhas: todas.map((l) => [l.nome, l.trecho === "volta" ? "Volta" : "Ida", l.pontoNome, dataHora(l.em), l.prefixo || "", l.por || "", l.modo === "manual" ? "Manual" : "QR Code"]) }] };
+        linhas: todas.map((l) => [l.nome, l.trecho === "volta" ? "Volta" : "Ida", l.pontoNome, dataHora(l.em), l.prefixo || "", l.por || "", ({ manual: "Manual", cpf: "CPF/RG" }[l.modo] || "QR Code")]) }] };
   }
 
   async function alternarCamera() {
