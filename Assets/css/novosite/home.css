@@ -124,12 +124,13 @@ a{color:inherit}
 
 /* ---------- parceiros ---------- */
 .gt-parceiros{background:linear-gradient(180deg,var(--fundo),#ecebfb);overflow:hidden}
-.gt-marquee{overflow:hidden}
-/* parado (padrão): todos cabem na tela, ficam centralizados e sem repetição */
+.gt-marquee{overflow:hidden;width:min(1100px,100%);margin:0 auto}
+/* sem JS ou com movimento reduzido: cards centralizados, parados */
 .gt-marquee-trilho{display:flex;justify-content:center;flex-wrap:wrap;row-gap:22px;padding:12px 0 24px}
-/* rolando: só quando os cards não cabem; o JS duplica a lista e liga esta classe */
-.gt-marquee-rolando{-webkit-mask-image:linear-gradient(90deg,transparent,#000 6%,#000 94%,transparent);mask-image:linear-gradient(90deg,transparent,#000 6%,#000 94%,transparent)}
+/* rolando: o JS duplica a lista (uma volta = mais larga que a faixa, então nenhum card aparece duas vezes ao mesmo tempo) */
+.gt-marquee-rolando{-webkit-mask-image:linear-gradient(90deg,transparent,#000 9%,#000 91%,transparent);mask-image:linear-gradient(90deg,transparent,#000 9%,#000 91%,transparent)}
 .gt-marquee-rolando .gt-marquee-trilho{flex-wrap:nowrap;justify-content:flex-start;width:max-content;animation:gtRolar 40s linear infinite}
+.gt-marquee-rolando .gt-parceiro{margin:0 calc(14px + var(--gt-folga,0px))}
 .gt-marquee-rolando:hover .gt-marquee-trilho{animation-play-state:paused}
 @keyframes gtRolar{to{transform:translateX(-50%)}}
 .gt-parceiro{flex:none;display:flex;flex-direction:column;align-items:center;gap:14px;width:220px;margin:0 14px;padding:28px 18px 24px;background:#fff;border-radius:24px;box-shadow:0 10px 28px rgba(21,21,59,.08);text-decoration:none;transition:.25s}

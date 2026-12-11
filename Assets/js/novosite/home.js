@@ -91,32 +91,37 @@
     }).catch(() => { /* mantém os slides do HTML */ });
   }
 
-  /* parceiros: se todos cabem na tela, ficam parados e centralizados (sem repetir);
-     só quando não cabem a lista é duplicada e o carrossel gira sem emenda */
+  /* parceiros: carrossel em loop contínuo. Uma volta da lista precisa ser mais larga que a faixa visível
+     + um card; se não for (poucos parceiros em tela larga), o espaço entre os cards aumenta.
+     Assim o mesmo parceiro nunca aparece duas vezes ao mesmo tempo e o loop não parece repetido. */
   const trilho = $("#gtParceiros");
   if (trilho && !window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
     const faixa = trilho.parentElement;
     const originais = [...trilho.children];
-    const larguraDosCards = () => originais.reduce((t, c) => {
-      const st = getComputedStyle(c);
-      return t + c.offsetWidth + parseFloat(st.marginLeft) + parseFloat(st.marginRight);
-    }, 0);
     const ajustarParceiros = () => {
       trilho.querySelectorAll("[data-clone]").forEach((c) => c.remove());
-      const largura = larguraDosCards();
-      const rolar = largura > faixa.clientWidth;
-      faixa.classList.toggle("gt-marquee-rolando", rolar);
-      if (!rolar) { trilho.style.animationDuration = ""; return; }
+      trilho.style.setProperty("--gt-folga", "0px");
+      faixa.classList.add("gt-marquee-rolando");
+      const card = originais[0].offsetWidth;
+      const m = parseFloat(getComputedStyle(originais[0]).marginLeft) * 2;
+      const volta = originais.length * (card + m);
+      const minimo = faixa.clientWidth + card + m;
+      const folga = volta < minimo ? (minimo - volta) / originais.length / 2 : 0;
+      trilho.style.setProperty("--gt-folga", folga + "px");
       originais.forEach((c) => {
         const k = c.cloneNode(true);
         k.dataset.clone = "1"; k.setAttribute("aria-hidden", "true"); k.tabIndex = -1;
         trilho.appendChild(k);
       });
-      trilho.style.animationDuration = Math.max(20, largura / 35) + "s"; // ~35 px/s
+      trilho.style.animationDuration = Math.max(20, (volta + folga * 2 * originais.length) / 32) + "s"; // ~32 px/s
     };
     ajustarParceiros();
-    let tParceiros;
-    window.addEventListener("resize", () => { clearTimeout(tParceiros); tParceiros = setTimeout(ajustarParceiros, 150); });
+    let tParceiros, larguraAnt = innerWidth;
+    window.addEventListener("resize", () => {
+      if (innerWidth === larguraAnt) return; // ignora a barra do celular aparecendo/sumindo
+      larguraAnt = innerWidth;
+      clearTimeout(tParceiros); tParceiros = setTimeout(ajustarParceiros, 150);
+    });
   }
 
   /* destinos em destaque: as marcadas com ⭐ no Garbosa System → Administrar site; se nenhuma, as primeiras do catálogo.
