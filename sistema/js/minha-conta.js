@@ -1,13 +1,14 @@
 // Área do viajante: histórico de viagens, parcelas pagas e em aberto (com 2ª via), excluir pedido, alterar opcionais, meus dados
 import * as R from "./venda-regras.js?v=21";
 import { mostrarMoldura } from "./moldura.js?v=1";
-import { aoMudarSessao, telaAcesso, formPerfil, lerPerfil, salvarPerfil, sair, api, esc } from "./conta-viajante.js?v=16";
+import { htmlOnibus, avisoEmbarque, etiquetaEmbarque } from "./mapa-onibus.js?v=4";
+import { aoMudarSessao, telaAcesso, formPerfil, lerPerfil, salvarPerfil, sair, api, esc } from "./conta-viajante.js?v=17";
 
 const $ = (s, el = document) => el.querySelector(s);
 const $$ = (s, el = document) => [...el.querySelectorAll(s)];
 const C = () => $("#mcConteudo");
 const hoje = R.hojeBR();
-let PERFIL = null, CONTA = null, aba = "viagens";
+let PERFIL = null, CONTA = null, FOTO = null, aba = "viagens";
 
 const inicio = Date.now();
 const pronto = () => setTimeout(() => { $("#loading").classList.add("hidden"); $("#conta").classList.remove("hidden"); }, Math.max(0, 900 - (Date.now() - inicio)));
@@ -36,7 +37,9 @@ aoMudarSessao(async (u) => {
     return pronto();
   }
   try { PERFIL = await lerPerfil(); } catch { PERFIL = null; }
+  FOTO = null;
   topo();
+  api("/api/minhas-viagens?foto=1").then((r) => { FOTO = r.foto || null; topo(); }).catch(() => {});
   if (!PERFIL?.cpf) {
     formPerfil(C(), PERFIL, { hoje, titulo: "Pré-cadastro do viajante", texto: "Falta pouco! Preencha seus dados uma única vez. Eles serão usados nas suas compras de excursões.",
       botao: "Salvar meu cadastro", aoSalvar: (p) => { PERFIL = p; topo(); abrir("viagens"); } });
@@ -51,10 +54,14 @@ function topo() {
   u.classList.toggle("hidden", !CONTA);
   $("#mcAbas").classList.toggle("hidden", !CONTA || !PERFIL?.cpf);
   if (CONTA) {
-    u.innerHTML = `<span><i class="fa-solid fa-circle-user"></i> ${esc((PERFIL?.nome || CONTA.email || "").split(" ")[0])}</span><button type="button" class="btn btn-ghost-light btn-sm" id="btnSair"><i class="fa-solid fa-right-from-bracket"></i> Sair</button>`;
+    u.innerHTML = `<span class="mc-quem">${avatar("mc-avatar")} ${esc((PERFIL?.nome || CONTA.email || "").split(" ")[0])}</span><button type="button" class="btn btn-ghost-light btn-sm" id="btnSair"><i class="fa-solid fa-right-from-bracket"></i> Sair</button>`;
     $("#btnSair").onclick = () => sair();
   }
 }
+/** Foto de perfil (a enviada pela pessoa; senão a do Google; senão o ícone) */
+const fotoDaConta = () => FOTO || CONTA?.photoURL || "";
+const avatar = (cls) => (fotoDaConta() ? `<img class="${cls}" src="${esc(fotoDaConta())}" alt="" referrerpolicy="no-referrer">` : `<i class="fa-solid fa-circle-user ${cls}-ic"></i>`);
+
 $$("#mcAbas [data-aba]").forEach((b) => b.addEventListener("click", () => abrir(b.dataset.aba)));
 function abrir(qual) {
   aba = qual;
@@ -145,14 +152,25 @@ async function detalhe(pedido, aviso = "") {
     }).join("") || `<p class="vazio">Sem parcelas.</p>`}</div>
     ${v.fonte === "sistema" && ativo ? `<p class="cp-nota">Não foi possível consultar o Asaas agora; mostrando os pagamentos já registrados.</p>` : ""}
 
+    ${ativo ? `<h3 class="cp-sub"><i class="fa-solid fa-ticket"></i> Passagem</h3>
+    ${acoes.passagem ? `<div class="mc-passagem">
+      <p><i class="fa-solid fa-circle-check"></i> Compra quitada! ${v.viajantes.length > 1 ? "As passagens estão liberadas" : "Sua passagem está liberada"}: apresente no embarque, no celular ou impressa.</p>
+      <div class="mc-gerenciar">
+        <button type="button" class="btn btn-primary" id="btnPassagem"><i class="fa-solid fa-ticket"></i> Ver ${v.viajantes.length > 1 ? "as passagens" : "minha passagem"} (PDF)</button>
+        <button type="button" class="btn btn-light" id="btnEmailPassagem"><i class="fa-solid fa-envelope"></i> Reenviar por e-mail</button>
+      </div>
+      <p class="cp-nota" id="emailPassagemSt">${v.emailPassagem ? `Enviada por e-mail para ${esc(v.emailPassagem.para)} em ${new Date(v.emailPassagem.em).toLocaleString("pt-BR", { dateStyle: "short", timeStyle: "short" })}.` : "O e-mail com o PDF é enviado automaticamente quando a compra é quitada."}</p>
+    </div>` : `<p class="cp-nota mc-passagem-espera"><i class="fa-solid fa-lock"></i> A passagem fica disponível aqui (e chega no seu e-mail com o PDF) quando a compra estiver quitada${v.abertoCent ? ` — faltam ${R.brl(v.abertoCent)}` : ""}.</p>`}` : ""}
+
     <h3 class="cp-sub"><i class="fa-solid fa-users"></i> Viajantes</h3>
     <div class="cp-resumo">${v.viajantes.map((x, i) => `<div class="cp-linha"><span>${i + 1}. ${esc(x.nome)}
-      ${x.colo ? `<em class="cp-tag colo">colo</em>` : x.poltrona ? `<em class="cp-tag polt">poltrona ${x.poltrona}</em>` : ""}
+      ${x.colo ? `<em class="cp-tag colo">colo</em>` : x.poltrona ? `<em class="cp-tag polt">${x.veiculo ? `veículo ${x.veiculo} · ` : ""}poltrona ${x.poltrona}</em>` : ""}
       ${(x.opcionais || []).length ? `<small class="mc-opcs-v"><i class="fa-solid fa-square-plus"></i> ${x.opcionais.map((o) => esc(o.titulo)).join(", ")}</small>` : ""}</span><strong>${R.brl(x.valorCent)}</strong></div>`).join("")}
       ${v.descontoCent ? `<div class="cp-linha desconto"><span><i class="fa-solid fa-tag"></i> Cupom ${esc(v.cupom || "")}</span><strong>− ${R.brl(v.descontoCent)}</strong></div>` : ""}</div>
 
-    ${acoes.editar || acoes.excluir || ativo ? `<h3 class="cp-sub"><i class="fa-solid fa-sliders"></i> Gerenciar compra</h3>
+    ${acoes.editar || acoes.excluir || acoes.poltronas || ativo ? `<h3 class="cp-sub"><i class="fa-solid fa-sliders"></i> Gerenciar compra</h3>
     <div class="mc-gerenciar">
+      ${acoes.poltronas ? `<button type="button" class="btn btn-light" id="btnPoltronas"><i class="fa-solid fa-couch"></i> Trocar poltrona</button>` : ""}
       ${acoes.editar ? `<button type="button" class="btn btn-light" id="btnOpcionais"><i class="fa-solid fa-square-plus"></i> ${acoes.soAcrescentar ? "Acrescentar opcionais" : "Acrescentar ou tirar opcionais"}</button>` : ""}
       ${acoes.excluir === "cancelar" ? `<button type="button" class="btn btn-light mc-perigo" id="btnExcluir"><i class="fa-solid fa-trash"></i> Excluir pedido</button>` : ""}
       ${acoes.excluir === "ocultar" ? `<button type="button" class="btn btn-light" id="btnExcluir"><i class="fa-solid fa-eye-slash"></i> Tirar do histórico</button>` : ""}
@@ -162,6 +180,9 @@ async function detalhe(pedido, aviso = "") {
   $("#voltar").onclick = () => historico();
   $$("[data-via]", C()).forEach((b) => b.addEventListener("click", () => mostrarSegundaVia(v, b)));
   if ($("#btnOpcionais")) $("#btnOpcionais").onclick = () => telaOpcionais(v);
+  if ($("#btnPoltronas")) $("#btnPoltronas").onclick = () => telaPoltronas(v);
+  if ($("#btnPassagem")) $("#btnPassagem").onclick = (ev) => abrirPassagem(v, ev.currentTarget);
+  if ($("#btnEmailPassagem")) $("#btnEmailPassagem").onclick = (ev) => reenviarEmail(v, ev.currentTarget);
   if ($("#btnExcluir")) $("#btnExcluir").onclick = () => confirmarExclusao(v);
   window.scrollTo({ top: 0, behavior: "smooth" });
 }
@@ -211,6 +232,131 @@ async function mostrarSegundaVia(v, botao) {
   } catch (e) {
     box.innerHTML = `<p class="login-msg erro">${esc(e.message)}</p>`;
   } finally { botao.disabled = false; }
+}
+
+/* ---------- passagem ---------- */
+async function abrirPassagem(v, b) {
+  // abre a aba antes de chamar o servidor (senão o navegador bloqueia a janela nova)
+  const janela = window.open("", "_blank");
+  const antes = b.innerHTML;
+  b.disabled = true; b.innerHTML = `<i class="fa-solid fa-spinner fa-spin"></i> Abrindo…`;
+  try {
+    const r = await api("/api/minhas-viagens", { acao: "passagem", pedido: v.pedido });
+    if (janela) janela.location.href = r.url; else location.href = r.url;
+  } catch (e) {
+    janela?.close();
+    $("#emailPassagemSt").textContent = e.message;
+    $("#emailPassagemSt").classList.add("alerta-txt");
+  }
+  b.disabled = false; b.innerHTML = antes;
+}
+async function reenviarEmail(v, b) {
+  const st = $("#emailPassagemSt"), antes = b.innerHTML;
+  b.disabled = true; b.innerHTML = `<i class="fa-solid fa-spinner fa-spin"></i> Enviando…`;
+  st.classList.remove("alerta-txt");
+  try {
+    const r = await api("/api/minhas-viagens", { acao: "emailPassagem", pedido: v.pedido });
+    st.textContent = `Pronto! Enviamos o PDF para ${r.para}. Se não aparecer em alguns minutos, confira a caixa de spam.`;
+  } catch (e) { st.textContent = e.message; st.classList.add("alerta-txt"); }
+  b.disabled = false; b.innerHTML = antes;
+}
+
+/* ---------- trocar poltrona ---------- */
+async function telaPoltronas(v) {
+  C().innerHTML = `<p class="mc-carregando"><i class="fa-solid fa-spinner fa-spin"></i> Carregando o mapa do ônibus…</p>`;
+  let M;
+  try { M = await api(`/api/minhas-viagens?pedido=${encodeURIComponent(v.pedido)}&mapa=1`); }
+  catch (e) {
+    C().innerHTML = `<div class="empty"><i class="fa-solid fa-couch"></i><p>${esc(e.message)}</p><button class="btn btn-light btn-sm" id="voltar">Voltar para a compra</button></div>`;
+    $("#voltar").onclick = () => detalhe(v.pedido);
+    return;
+  }
+  const S = { escolhas: Object.fromEntries(M.pessoas.map((p) => [p.vid, p.assento ? { ...p.assento } : null])), ativo: M.pessoas[0]?.vid, veic: null };
+  const pessoa = (vid) => M.pessoas.find((p) => p.vid === vid);
+  const veic = (id) => M.veiculos.find((x) => x.id === id);
+  const primeiro = (n) => String(n || "").split(" ")[0];
+  const rotulo = (a) => (a ? `${M.veiculos.length > 1 ? `V${veic(a.vk)?.numero || "?"} · ` : ""}${a.n}` : "sem poltrona");
+  const mudou = () => M.pessoas.filter((p) => { const a = S.escolhas[p.vid], b = p.assento; return a && (!b || a.vk !== b.vk || a.n !== b.n); });
+  const extra = (vk, n) => R.extraPoltronaCent(veic(vk)?.tipo, n);
+  const donoDe = (vk, n) => M.pessoas.find((p) => S.escolhas[p.vid]?.vk === vk && S.escolhas[p.vid]?.n === n);
+  const pode = (p, vk, n) => p.veiculos.includes(vk) && extra(vk, n) === p.extraCent;
+
+  C().innerHTML = `
+    <button type="button" class="link-btn mc-voltar" id="voltar"><i class="fa-solid fa-arrow-left"></i> Voltar para a compra</button>
+    <div class="mc-cab"><div><h2>Trocar poltrona</h2><small class="muted">${esc(M.destino)} · pedido #${esc(M.codigo)}</small></div></div>
+    <p class="cp-dica">Toque no nome de quem vai trocar e depois numa poltrona <b class="verde">verde</b>. Tocar na poltrona de outra pessoa da sua compra troca as duas de lugar. O valor da compra não muda.</p>
+    ${M.colo.length ? `<p class="cp-nota"><i class="fa-solid fa-baby"></i> No colo: ${esc(M.colo.join(", "))}</p>` : ""}
+    <div class="cp-quem" id="pQuem"></div>
+    <div class="cp-veics" id="pVeics"></div>
+    <div class="cp-legenda"><span><i class="lg livre"></i> Disponível</span><span><i class="lg reservada"></i> Ocupada</span><span><i class="lg minha"></i> Sua compra</span></div>
+    <div class="cp-mapa" id="pMapa"></div>
+    <div class="cp-resumo" id="pResumo"></div>
+    <button type="button" class="btn btn-primary btn-block" id="pSalvar" disabled><i class="fa-solid fa-check"></i> Salvar poltronas</button>
+    <p class="login-msg" data-msg></p>`;
+  $("#voltar").onclick = () => detalhe(v.pedido);
+  const msg = (t, tipo = "erro") => { const m = $("[data-msg]", C()); m.textContent = t; m.className = "login-msg " + tipo; };
+
+  function desenhar() {
+    const p = pessoa(S.ativo);
+    const meus = p ? M.veiculos.filter((x) => p.veiculos.includes(x.id)) : M.veiculos;
+    if (!meus.some((x) => x.id === S.veic)) S.veic = S.escolhas[S.ativo]?.vk && meus.some((x) => x.id === S.escolhas[S.ativo].vk) ? S.escolhas[S.ativo].vk : meus[0]?.id;
+    $("#pQuem").innerHTML = M.pessoas.map((x, i) => `<button type="button" class="cp-q ${x.vid === S.ativo ? "ativo" : ""} ok" data-vid="${esc(x.vid)}">
+      <span class="ord">${i + 1}</span>${esc(primeiro(x.nome))}<em>${rotulo(S.escolhas[x.vid])}</em></button>`).join("");
+    $$("#pQuem [data-vid]").forEach((b) => b.addEventListener("click", () => { S.ativo = b.dataset.vid; desenhar(); }));
+    $("#pVeics").innerHTML = meus.length > 1 ? meus.map((x) => `<button type="button" class="vtab ${x.id === S.veic ? "active" : ""}" data-vk="${esc(x.id)}">Veículo ${x.numero} · ${esc(x.nome)}${etiquetaEmbarque(x)}</button>`).join("") : "";
+    $$("#pVeics [data-vk]").forEach((b) => b.addEventListener("click", () => { S.veic = b.dataset.vk; desenhar(); }));
+    const ve = veic(S.veic);
+    if (!ve) { $("#pMapa").innerHTML = `<p class="vazio">Nenhum veículo disponível para ${esc(primeiro(p?.nome))}.</p>`; return; }
+    const ocup = new Set(ve.ocupadas);
+    const seat = (n) => {
+      const dono = donoDe(ve.id, n);
+      if (dono) return `<button type="button" class="seat minha ${dono.vid === S.ativo ? "ativa" : ""}" data-n="${n}" aria-label="Poltrona ${n}: ${esc(dono.nome)}"><span class="sn">${n}</span><span class="snome">${esc(primeiro(dono.nome))}</span></button>`;
+      if (ocup.has(n) || (p && !pode(p, ve.id, n))) return `<span class="seat reservada" aria-label="Poltrona ${n} indisponível"${!ocup.has(n) ? ` title="Poltrona com outro valor (leito)"` : ""}><span class="sn">${n}</span></span>`;
+      return `<button type="button" class="seat livre" data-n="${n}" aria-label="Poltrona ${n} disponível"><span class="sn">${n}</span></button>`;
+    };
+    $("#pMapa").innerHTML = avisoEmbarque(ve) + htmlOnibus(R.plantaVeiculo(ve.tipo, ve.cap), seat, ve.cap);
+    $$("#pMapa .seat[data-n]").forEach((el) => el.addEventListener("click", () => escolher(ve.id, +el.dataset.n)));
+    const lista = mudou();
+    $("#pResumo").innerHTML = lista.length ? lista.map((x) => `<div class="cp-linha"><span>${esc(x.nome)}</span><strong>${rotulo(x.assento)} → ${rotulo(S.escolhas[x.vid])}</strong></div>`).join("")
+      : `<div class="cp-linha"><span class="muted">Nenhuma troca ainda.</span></div>`;
+    $("#pSalvar").disabled = !lista.length;
+  }
+  function escolher(vk, n) {
+    const p = pessoa(S.ativo);
+    if (!p) return;
+    const dono = donoDe(vk, n);
+    if (dono?.vid === p.vid) return;
+    if (dono) {   // troca de lugar com outra pessoa da compra
+      const meu = S.escolhas[p.vid];
+      if (!meu || !pode(dono, meu.vk, meu.n) || !pode(p, vk, n)) return msg(`${primeiro(p.nome)} e ${primeiro(dono.nome)} não podem trocar de lugar (veículo ou valor diferente).`);
+      S.escolhas[dono.vid] = { ...meu };
+    }
+    S.escolhas[p.vid] = { vk, n };
+    msg("", "");
+    desenhar();
+  }
+  $("#pSalvar").onclick = async (ev) => {
+    const b = ev.currentTarget;
+    const poltronas = Object.fromEntries(mudou().map((x) => [x.vid, S.escolhas[x.vid]]));
+    b.disabled = true; b.innerHTML = `<i class="fa-solid fa-spinner fa-spin"></i> Salvando…`;
+    try {
+      await api("/api/minhas-viagens", { acao: "poltronas", pedido: v.pedido, poltronas });
+      detalhe(v.pedido, "Poltronas trocadas! A passagem já mostra o lugar novo.");
+    } catch (e) {
+      msg(e.message);
+      b.innerHTML = `<i class="fa-solid fa-check"></i> Salvar poltronas`;
+      if (e.dados?.poltronasOcupadas) {   // alguém pegou o lugar: recarrega o mapa
+        try {
+          const novo = await api(`/api/minhas-viagens?pedido=${encodeURIComponent(v.pedido)}&mapa=1`);
+          M.veiculos = novo.veiculos;
+          e.dados.poltronasOcupadas.forEach((o) => M.pessoas.forEach((x) => { const a = S.escolhas[x.vid]; if (a && a.vk === o.vk && a.n === o.n) S.escolhas[x.vid] = x.assento ? { ...x.assento } : null; }));
+        } catch { /* mantém */ }
+      }
+      desenhar();
+    }
+  };
+  desenhar();
+  window.scrollTo({ top: 0, behavior: "smooth" });
 }
 
 /* ---------- excluir pedido ---------- */
@@ -301,8 +447,57 @@ function telaOpcionais(v) {
 }
 
 /* ---------- meus dados + dependentes salvos ---------- */
+/** Reduz a foto para um quadrado de 320 px em JPEG (corta o centro) */
+async function fotoQuadrada(arquivo) {
+  const url = URL.createObjectURL(arquivo);
+  try {
+    const img = new Image();
+    img.src = url;
+    await img.decode().catch(() => { throw new Error("Não foi possível abrir esta imagem. Escolha uma foto JPG ou PNG."); });
+    const lado = Math.min(img.naturalWidth, img.naturalHeight), L = 320;
+    const c = document.createElement("canvas");
+    c.width = c.height = L;
+    const g = c.getContext("2d");
+    g.fillStyle = "#fff"; g.fillRect(0, 0, L, L);
+    g.drawImage(img, (img.naturalWidth - lado) / 2, (img.naturalHeight - lado) / 2, lado, lado, 0, 0, L, L);
+    return c.toDataURL("image/jpeg", 0.85);
+  } finally { URL.revokeObjectURL(url); }
+}
+function blocoFoto() {
+  const el = $("#mdFoto");
+  el.innerHTML = `<div class="mc-foto">
+    ${avatar("mc-foto-img")}
+    <div><strong>Foto de perfil</strong>
+      <div class="mc-gerenciar">
+        <button type="button" class="btn btn-light btn-sm" data-foto-trocar><i class="fa-solid fa-camera"></i> ${FOTO ? "Trocar foto" : "Adicionar foto"}</button>
+        ${FOTO ? `<button type="button" class="btn btn-light btn-sm mc-perigo" data-foto-tirar><i class="fa-solid fa-trash"></i> Remover</button>` : ""}
+      </div>
+      <input type="file" accept="image/*" class="hidden" data-foto-arq>
+      <small class="login-msg" data-foto-msg></small></div>
+  </div>`;
+  const m = (t, tipo = "erro") => { const x = $("[data-foto-msg]", el); x.textContent = t; x.className = "login-msg " + tipo; };
+  const arq = $("[data-foto-arq]", el);
+  $("[data-foto-trocar]", el).onclick = () => arq.click();
+  arq.onchange = async () => {
+    const f = arq.files[0]; arq.value = "";
+    if (!f) return;
+    m("Enviando a foto…", "info");
+    try {
+      const r = await api("/api/minhas-viagens", { acao: "foto", foto: await fotoQuadrada(f) });
+      FOTO = r.foto; topo(); blocoFoto();
+    } catch (e) { m(e.message); }
+  };
+  const tirar = $("[data-foto-tirar]", el);
+  if (tirar) tirar.onclick = async () => {
+    m("Removendo…", "info");
+    try { await api("/api/minhas-viagens", { acao: "foto", foto: null }); FOTO = null; topo(); blocoFoto(); }
+    catch (e) { m(e.message); }
+  };
+}
+
 function meusDados() {
-  C().innerHTML = `<div id="mdPerfil"></div><h3 class="cp-sub"><i class="fa-solid fa-user-group"></i> Dependentes salvos</h3><div id="mdDeps"></div>`;
+  C().innerHTML = `<div id="mdFoto"></div><div id="mdPerfil"></div><h3 class="cp-sub"><i class="fa-solid fa-user-group"></i> Dependentes salvos</h3><div id="mdDeps"></div>`;
+  blocoFoto();
   formPerfil($("#mdPerfil"), PERFIL, { hoje, botao: "Salvar alterações", texto: "O CPF da conta não pode ser alterado.",
     aoSalvar: (p) => { PERFIL = p; topo(); const m = $("#mdPerfil [data-msg]"); m.textContent = "Dados salvos!"; m.className = "login-msg ok"; } });
   const deps = Object.entries(PERFIL.dependentes || {});

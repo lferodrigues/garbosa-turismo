@@ -234,6 +234,45 @@ asaasEventos/{id}                      eventos do webhook já processados (só s
   `POST /api/minhas-viagens` com `acao: "excluir" | "segundaVia" | "opcionais"` (ficam na mesma função porque o plano da Vercel
   está no limite de 12). Regras em `api/_lib/pedido-cliente.js`.
 
+## Área do cliente: poltrona, passagem, e-mail e foto
+- **Trocar poltrona** (botão em *Gerenciar compra*, até a véspera da saída, compra não cancelada): o cliente toca no nome e numa poltrona verde;
+  tocar na poltrona de outra pessoa da mesma compra troca as duas de lugar. A troca é feita numa transação (`trocarPoltronas`), sem mudar o valor:
+  poltrona **leito** (+ R$ 20) só troca por leito, e comum por comum. Valem as regras do **embarque próprio / CEP** e do **link de um veículo só**
+  (compras novas guardam `pedidos/.../veiculoLink`). A agência é avisada no sininho e a troca fica em `pedidos/.../edicoes` (`tipo: "poltronas"`).
+  A poltrona mostrada vem do mapa (se a agência mudar alguém de lugar no painel, o cliente vê o lugar novo).
+- **Passagem**: com a compra **quitada** (`status: "pago"`, gravado pelo webhook), aparecem **Ver as passagens (PDF)** (abre `passagem.html`
+  com o link do titular, que mostra todas as passagens da compra e baixa o PDF) e **Reenviar por e-mail** (no máximo 1 por minuto).
+  Antes de quitar, a tela avisa quanto falta. (O link que a agência manda pelo WhatsApp continua liberando no primeiro pagamento.)
+- **E-mail automático (Resend)**: quando o webhook do Asaas quita a compra, o titular recebe um e-mail com o resumo da viagem e o **PDF das
+  passagens anexado** (mesmo desenho do botão Baixar; gerado no servidor com `jspdf` + `qrcode-generator`). Vai **uma vez por total**:
+  se o cliente acrescentar opcionais e quitar de novo, vai outro. Se o envio falhar, o pagamento é registrado normalmente, o erro fica em
+  `pedidos/.../emailPassagem/erro` e a agência é avisada no sininho. Registro do envio: `pedidos/.../emailPassagem` = `{ em, para, id, totalCent, qtd }`.
+- **Foto de perfil** (aba *Meus dados*): a imagem é cortada em quadrado de 320 px (JPEG) no navegador e gravada pelo servidor em
+  `clientesFotos/{uid}` (sem mudança nas regras: a raiz nega o navegador). Sem foto, usa a do Google (se entrou pelo Google).
+- API: `GET /api/minhas-viagens?pedido=ID&mapa=1`, `GET /api/minhas-viagens?foto=1` e `POST /api/minhas-viagens` com
+  `acao: "poltronas" | "passagem" | "emailPassagem" | "foto"` (`api/_lib/conta-cliente.js`, `api/_lib/email.js`, `api/_lib/passagem-pdf.js`).
+
+### Configuração do e-mail (uma vez)
+1. **Resend → Domains → Add domain**: `garbosaturismo.com.br` e cadastrar no DNS os registros que o Resend mostrar (até ficar *Verified*).
+2. **Resend → API Keys → Create API key** (permissão *Sending access*).
+3. **Vercel → Settings → Environment Variables**:
+   | Variável | Valor |
+   |---|---|
+   | `RESEND_API_KEY` | a chave `re_...` |
+   | `RESEND_FROM` | opcional; padrão `Garbosa Turismo <passagens@garbosaturismo.com.br>` (o domínio precisa estar verificado) |
+   | `RESEND_REPLY_TO` | opcional; e-mail que recebe as respostas dos clientes |
+   Depois, *Redeploy*. Sem `RESEND_API_KEY`, nada quebra: só não envia (e o botão de reenviar avisa).
+
+## Não sou um robô (Cloudflare Turnstile)
+- Nas telas de acesso da **Área do cliente / compra online** (`conta-viajante.js`) e do **Garbosa System** (Entrar e Criar conta em `index.html`).
+  Antes de entrar, criar conta, pedir nova senha ou entrar com o Google, o código do widget é conferido no servidor
+  (`POST /api/minhas-viagens { acao: "robo", token }`, `api/_lib/turnstile.js`). O código vale uma vez: o widget reinicia a cada tentativa.
+- Chave pública (site key) em `sistema/js/robo.js`: `0x4AAAAAAGrEfoxYiOkj2bpT`.
+- **Vercel**: `TURNSTILE_SECRET_KEY` = a *Secret Key* do mesmo site no painel da Cloudflare (Turnstile → o site → Settings). Redeploy.
+  Sem ela o servidor não bloqueia ninguém (só registra aviso no log), para o acesso não travar antes da configuração.
+- **Cloudflare → Turnstile → o site → Hostnames**: `garbosaturismo.com.br` (e o domínio `.vercel.app`, se testar por ele).
+- O login continua sendo feito pelo Firebase no navegador: o Turnstile barra robôs que usam as telas, não chamadas feitas direto na API do Firebase.
+
 ## Administrar site (só contato@feliperodrigues.net)
 - Menu **Administração → Administrar site** (e botão na tela inicial do sistema).
 - Adicionar, editar, ocultar, reordenar e remover as excursões do **catálogo (excursoes.html)**;

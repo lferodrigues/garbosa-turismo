@@ -1,5 +1,5 @@
 import { auth, db, ADMIN_EMAIL, authSecundario } from "./firebase.js?v=8";
-import { baixarXLSX, baixarPDF, baixarPDFPoltronas, carregarXLSX, nomeArquivo } from "./exportar.js?v=11";
+import { baixarXLSX, baixarPDF, baixarPDFPoltronas, carregarXLSX, nomeArquivo } from "./exportar.js?v=12";
 import { baixarDOCXPoltronas } from "./docx.js?v=1";
 import { apiCertidao, htmlFoto, ligarFoto } from "./certidao-foto.js?v=2";
 import * as R from "./venda-regras.js?v=31";
@@ -7,6 +7,7 @@ import { criarConferencia } from "./embarque.js?v=3";
 import { htmlOnibus } from "./mapa-onibus.js?v=3";
 import { montarVitrine, AVISO_VEICULOS, CATEGORIAS_VEICULO, ITENS_VEICULO } from "./vitrine.js?v=11";
 import { mostrarMoldura, tirarMoldura } from "./moldura.js?v=1";
+import { criarRobo } from "./robo.js?v=1";
 import {
   onAuthStateChanged, signOut, signInWithEmailAndPassword, createUserWithEmailAndPassword,
   sendPasswordResetEmail, updateProfile,
@@ -322,6 +323,19 @@ const ERROS_AUTH = {
 const traduz = (e) => ERROS_AUTH[e.code] || ("Erro: " + (e.message || e));
 function msg(texto, tipo = "erro") { const m = $("#loginMsg"); m.textContent = texto; m.className = "login-msg " + tipo; }
 
+/* "Não sou um robô" (Cloudflare Turnstile): um widget em Entrar e outro em Criar conta, criados quando a tela aparece */
+const robos = {};
+function roboDa(aba) {
+  const id = aba === "cadastro" ? "roboCadastrar" : "roboEntrar";
+  if (!robos[id]) robos[id] = criarRobo($("#" + id), { tema: "dark" });
+  return robos[id];
+}
+/** confere antes de falar com o Firebase; false (com a mensagem na tela) quando não passou */
+async function naoRobo(aba) {
+  msg("Conferindo “Não sou um robô”...", "info");
+  try { await roboDa(aba).conferir(); return true; } catch (e) { msg(e.message); return false; }
+}
+
 function mostrarAuth(aba) {
   esconderLoading();
   $("#app").classList.add("hidden");
@@ -330,6 +344,7 @@ function mostrarAuth(aba) {
   const telas = { login: "#formEntrar", cadastro: "#formCadastrar", completar: "#formCompletar" };
   Object.entries(telas).forEach(([k, sel]) => $(sel).classList.toggle("hidden", k !== aba));
   document.title = ({ cadastro: "Criar conta", completar: "Completar cadastro" }[aba] || "Entrar") + " | Garbosa System";
+  if (aba === "login" || aba === "cadastro") roboDa(aba);
 }
 ligarMascaras($("#formCadastrar"));
 ligarMascaras($("#formCompletar"));
@@ -344,6 +359,7 @@ $$("[data-olho]").forEach((b) => b.addEventListener("click", () => {
 const provedorGoogle = new GoogleAuthProvider();
 provedorGoogle.setCustomParameters({ prompt: "select_account" });
 $$("[data-google]").forEach((bt) => bt.addEventListener("click", async () => {
+  if (!(await naoRobo(bt.closest("#formCadastrar") ? "cadastro" : "login"))) return;
   msg("Abrindo o Google...", "info");
   eventoAuth = "login";
   try {
@@ -408,6 +424,7 @@ $$(".auth-link[href]").forEach((t) => t.addEventListener("click", () => msg("", 
 
 $("#formEntrar").addEventListener("submit", async (e) => {
   e.preventDefault();
+  if (!(await naoRobo("login"))) return;
   msg("Entrando...", "info");
   eventoAuth = "login";
   try {
@@ -434,6 +451,7 @@ $("#formCadastrar").addEventListener("submit", async (e) => {
   if (senha.length < 6) return msg("A senha precisa ter pelo menos 6 caracteres.");
   const admin = email === ADMIN_EMAIL;
   if (admin) tipo = "admin";
+  if (!(await naoRobo("cadastro"))) return;
   msg("Criando conta...", "info");
   try { if ((await get(ref(db, `instagram/${instagram}`))).exists()) return msg(`O @${instagram} já está cadastrado no sistema.`); } catch (e) { console.warn(e); }
   cadastrando = true;
@@ -461,6 +479,7 @@ async function gravarPerfil(uid, d) {
 $("#btnEsqueci").addEventListener("click", async () => {
   const email = $("#loginEmail").value.trim();
   if (!email) return msg("Digite seu e-mail no campo acima e clique novamente.");
+  if (!(await naoRobo("login"))) return;
   try { await sendPasswordResetEmail(auth, email); msg("Enviamos um link de redefinição para " + email, "ok"); }
   catch (err) { msg(traduz(err)); }
 });

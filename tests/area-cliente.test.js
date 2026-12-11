@@ -95,7 +95,7 @@ test("detalhes trazem as ações permitidas e os opcionais de cada viajante", as
   const pid = await compraDeDois();
   const r = await detalhe(pid);
   assert.equal(r.statusCode, 200, JSON.stringify(r.body));
-  assert.deepEqual(r.body.acoes, { excluir: "cancelar", editar: true, soAcrescentar: false, motivoEditar: "" });
+  assert.deepEqual(r.body.acoes, { excluir: "cancelar", editar: true, soAcrescentar: false, motivoEditar: "", poltronas: true, passagem: false });
   assert.deepEqual(r.body.viajantes.map((v) => v.opcionais.map((o) => o.id)), [["o1"], []]);
   assert.deepEqual(r.body.opcionaisExcursao.map((o) => o.id), ["o1", "o2"]);
   assert.ok(r.body.viajantes.every((v) => v.vid));

@@ -4,6 +4,7 @@
 import { db } from "./_lib/firebase.js";
 import { enviar, lerCorpo, soMetodo } from "./_lib/http.js";
 import { lerPedido, desfazerPedido, repartir, notificar, cancelarSeApagadoNoAsaas, R } from "./_lib/venda.js";
+import { enviarPassagemQuitada } from "./_lib/email.js";
 
 const PAGOU = new Set(["PAYMENT_CONFIRMED", "PAYMENT_RECEIVED"]);
 const ESTORNOU = new Set(["PAYMENT_REFUNDED", "PAYMENT_PARTIALLY_REFUNDED", "PAYMENT_CHARGEBACK_REQUESTED", "PAYMENT_RECEIVED_IN_CASH_UNDONE", "PAYMENT_DELETED"]);
@@ -89,6 +90,17 @@ async function registrarPagamento(info, pay) {
   const status = await atualizarSituacao(info, recebido);
   await notificar(own, ex, exId, { tipo: "pagamento", titulo: status === "pago" ? "Compra online quitada" : "Pagamento online recebido",
     texto: `${ped.titular?.nome}: ${R.brl(valorCent)} via ${FORMA_PG[pay.billingType] || "Asaas"}${parcela} — ${ex.destino || ""}.` });
+  // quitou: e-mail automático (Resend) com o PDF das passagens. Uma falha aqui não pode fazer o Asaas reenviar o pagamento.
+  if (status === "pago") {
+    try {
+      const r = await enviarPassagemQuitada(info);
+      if (!r.enviado && r.motivo !== "E-mail já enviado.") console.warn("e-mail da passagem não enviado:", pedidoId, r.motivo);
+    } catch (e) {
+      console.error("e-mail da passagem", pedidoId, e.message);
+      await notificar(own, ex, exId, { tipo: "pagamento", titulo: "E-mail da passagem não foi enviado",
+        texto: `${ped.titular?.nome}: ${String(e.message || "erro no envio").slice(0, 160)}. O cliente pode reenviar pela Área do cliente.` }).catch(() => {});
+    }
+  }
 }
 
 async function removerPagamento(info, pay, evento) {

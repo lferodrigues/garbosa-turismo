@@ -1462,3 +1462,23 @@ input:-webkit-autofill{-webkit-text-fill-color:#fff;-webkit-box-shadow:0 0 0 40p
 .zap-completar{border:1px dashed var(--line);border-radius:10px;padding:8px 12px 12px;display:grid;gap:10px}
 .zap-completar legend{font-size:.82rem;font-weight:600;color:var(--primary);padding:0 6px}
 .zap-completar legend small{font-weight:400;color:var(--muted)}
+
+/* ---------- "Não sou um robô" (Cloudflare Turnstile) ---------- */
+.robo-box{margin:6px 0 12px;min-height:65px}
+.robo-box [data-robo-widget]{width:100%;display:flex;justify-content:center}
+.robo-erro{font-size:.8rem;color:var(--red);margin:6px 0 0;text-align:center}
+
+/* ---------- Área do cliente: foto, passagem e troca de poltrona ---------- */
+.mc-quem{display:inline-flex;align-items:center;gap:8px}
+.mc-avatar{width:30px;height:30px;border-radius:50%;object-fit:cover;border:2px solid rgba(255,255,255,.8)}
+.mc-avatar-ic{font-size:1.3rem}
+.mc-foto{display:flex;align-items:center;gap:16px;padding:14px;border:1px solid var(--line);border-radius:14px;margin-bottom:16px}
+.mc-foto .mc-gerenciar{margin-top:8px}
+.mc-foto-img{width:72px;height:72px;border-radius:50%;object-fit:cover;flex:none;border:3px solid var(--accent)}
+.mc-foto-img-ic{font-size:72px;color:var(--muted);flex:none;line-height:1}
+.mc-passagem{border:1px solid #bfe6cc;background:#f1fbf4;border-radius:14px;padding:14px;display:grid;gap:10px}
+.mc-passagem p{margin:0}
+.mc-passagem > p:first-child i{color:#1d9a55}
+.mc-passagem .cp-nota{margin:0}
+.mc-passagem-espera i{color:var(--muted)}
+.seat.minha.ativa{box-shadow:0 0 0 3px var(--accent),0 0 0 6px var(--primary)}

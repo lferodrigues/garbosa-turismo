@@ -8,6 +8,7 @@ import {
 import { getDatabase, ref, get, update } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-database.js";
 import { firebaseConfig } from "./firebase.js?v=8";
 import * as R from "./venda-regras.js?v=16";
+import { criarRobo } from "./robo.js?v=1";
 
 const app = initializeApp(firebaseConfig, "viajante");
 export const auth = getAuth(app);
@@ -72,6 +73,7 @@ export function telaAcesso(el, { titulo = "Entre na sua conta", texto = "" } = {
         <label>E-mail<input type="email" name="email" autocomplete="email" required></label>
         <label>Senha<input type="password" name="senha" autocomplete="current-password" required minlength="6"></label>
         <label class="cv-so-criar hidden">Repita a senha<input type="password" name="senha2" autocomplete="new-password"></label>
+        <div data-robo></div>
         <button type="submit" class="btn btn-primary btn-block" data-enviar>Entrar</button>
         <button type="button" class="link-btn cv-so-entrar" data-esqueci>Esqueci minha senha</button>
       </form>
@@ -81,6 +83,9 @@ export function telaAcesso(el, { titulo = "Entre na sua conta", texto = "" } = {
     </div>`;
   let aba = "entrar";
   const msg = (t, tipo = "erro") => { const m = $("[data-msg]", el); if (m) { m.textContent = t; m.className = "login-msg " + tipo; } };
+  const robo = criarRobo($("[data-robo]", el));
+  /** "Não sou um robô" antes de cada tentativa: false (com a mensagem na tela) quando não passou */
+  const naoRobo = async () => { try { await robo.conferir(); return true; } catch (e) { msg(e.message); return false; } };
   $$(".cv-aba", el).forEach((b) => b.addEventListener("click", () => {
     aba = b.dataset.aba;
     $$(".cv-aba", el).forEach((x) => x.classList.toggle("ativo", x === b));
@@ -98,6 +103,8 @@ export function telaAcesso(el, { titulo = "Entre na sua conta", texto = "" } = {
     if (aba === "criar" && senha !== f.senha2.value) return msg("As senhas não conferem.");
     const btn = $("[data-enviar]", el);
     btn.disabled = true;
+    msg("Conferindo “Não sou um robô”…", "info");
+    if (!(await naoRobo())) { btn.disabled = false; return; }
     msg(aba === "criar" ? "Criando sua conta…" : "Entrando…", "info");
     try {
       if (aba === "criar") await createUserWithEmailAndPassword(auth, email, senha);
@@ -108,10 +115,12 @@ export function telaAcesso(el, { titulo = "Entre na sua conta", texto = "" } = {
   $("[data-esqueci]", el).addEventListener("click", async () => {
     const email = $("[name=email]", el).value.trim();
     if (!R.emailValido(email)) return msg("Digite seu e-mail acima e clique de novo em “Esqueci minha senha”.");
+    if (!(await naoRobo())) return;
     try { await sendPasswordResetEmail(auth, email); msg(`Enviamos um link para criar uma nova senha em ${email}.`, "ok"); }
     catch (err) { msg(traduz(err)); }
   });
   $("[data-google]", el).addEventListener("click", async () => {
+    if (!(await naoRobo())) return;
     const prov = new GoogleAuthProvider();
     prov.setCustomParameters({ prompt: "select_account" });
     try { await signInWithPopup(auth, prov); }

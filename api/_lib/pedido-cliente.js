@@ -36,7 +36,10 @@ export function acoesDoPedido(ped, ex, hoje = R.hojeBR()) {
   if (!ATIVOS.has(ped.status)) { editar = false; motivoEditar = "Compra encerrada."; }
   else if (!saida || saida <= hoje) { editar = false; motivoEditar = "A excursão já saiu (ou sai hoje)."; }
   else if (!R.opcionaisDe(ex).length) { editar = false; motivoEditar = "Esta excursão não tem opcionais."; }
-  return { excluir, editar, soAcrescentar: editar && pagou, motivoEditar };
+  // trocar de poltrona: até a véspera da saída, com alguém da compra que ocupa poltrona
+  const sentam = Object.values(ped.viajantes || {}).some((v) => !v.colo);
+  const poltronas = ATIVOS.has(ped.status) && !!saida && saida > hoje && sentam;
+  return { excluir, editar, soAcrescentar: editar && pagou, motivoEditar, poltronas, passagem: ped.status === "pago" };
 }
 
 /** Opcionais de um viajante como estão guardados: { id: { titulo, valor } } (o cadastro da agência vale mais) */
@@ -112,7 +115,7 @@ export async function segundaVia(uid, pedidoId, paymentId) {
 const semOpcionaisNaObs = (obs) => String(obs || "").replace(/\s·\sopcionais \+ R\$[\s ]?[\d.,]+/g, "");
 const obsComOpcionais = (obs, cent) => `${semOpcionaisNaObs(obs)}${cent ? ` · opcionais + ${R.brl(cent)}` : ""}`.slice(0, 300);
 
-async function travar(caminho) {
+export async function travar(caminho) {
   const r = await (await db()).ref(caminho).transaction((t) => (t && Date.now() - t < TRAVA_MS ? undefined : Date.now()));
   if (!r.committed) throw new ErroUsuario("Esta compra já está sendo alterada. Aguarde alguns segundos e atualize a página.", 409);
 }

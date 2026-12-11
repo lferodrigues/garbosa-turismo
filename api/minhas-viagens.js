@@ -1,9 +1,17 @@
 // GET /api/minhas-viagens            → histórico de compras do viajante logado
 // GET /api/minhas-viagens?pedido=ID  → detalhes de uma compra com as parcelas (pagas e em aberto) consultadas no Asaas,
 //                                      os opcionais de cada viajante e o que o cliente pode fazer (acoes)
+// GET /api/minhas-viagens?pedido=ID&mapa=1 → mapa dos veículos para trocar as poltronas da compra
+// GET /api/minhas-viagens?foto=1     → foto de perfil da conta
 // POST /api/minhas-viagens { acao: "excluir", pedido }                    → exclui a compra (só sem pagamento)
 // POST /api/minhas-viagens { acao: "segundaVia", pedido, parcela }        → Pix copia e cola, QR Code, boleto e linha digitável
 // POST /api/minhas-viagens { acao: "opcionais", pedido, viajantes: { vid: [ids] } } → acrescenta/tira opcionais
+// POST /api/minhas-viagens { acao: "poltronas", pedido, poltronas: { vid: { vk, n } } } → troca de poltrona
+// POST /api/minhas-viagens { acao: "passagem", pedido }                   → link da passagem (compra quitada)
+// POST /api/minhas-viagens { acao: "emailPassagem", pedido }              → reenvia o e-mail com o PDF da passagem
+// POST /api/minhas-viagens { acao: "foto", foto }                         → grava (data URL) ou apaga (null) a foto de perfil
+// POST /api/minhas-viagens { acao: "robo", token }  (sem login)          → confere o "Não sou um robô" (Cloudflare Turnstile)
+//                                                                          das telas de acesso do cliente e do Garbosa System
 // (as ações ficam aqui porque o plano da Vercel já está no limite de 12 funções)
 // Autenticação: Authorization: Bearer <token da conta do viajante>
 import { db } from "./_lib/firebase.js";
@@ -12,6 +20,8 @@ import { excluirPedido, segundaVia, editarOpcionais, acoesDoPedido, opcionaisAtu
 import { parcelasDoPedido } from "./_lib/parcelas.js";
 import { clienteDoToken } from "./_lib/cliente.js";
 import { R, cancelarSeApagadoNoAsaas } from "./_lib/venda.js";
+import { mapaDoPedido, trocarPoltronasCliente, passagemDoCliente, reenviarPassagem, lerFoto, salvarFoto } from "./_lib/conta-cliente.js";
+import { conferirRobo } from "./_lib/turnstile.js";
 
 function resumo(pedidoId, p) {
   const ex = p.excursao || {};
@@ -26,9 +36,14 @@ function resumo(pedidoId, p) {
 }
 
 async function acao(req, res) {
-  const { uid } = await clienteDoToken(req, { exigirPerfil: false });
   const b = lerCorpo(req);
+  if (b.acao === "robo") return enviar(res, 200, await conferirRobo(req, b.token));   // antes do login
+  const { uid } = await clienteDoToken(req, { exigirPerfil: false });
   const pedido = String(b.pedido || "");
+  if (b.acao === "poltronas") return enviar(res, 200, await trocarPoltronasCliente(uid, pedido, b.poltronas));
+  if (b.acao === "passagem") return enviar(res, 200, await passagemDoCliente(uid, pedido));
+  if (b.acao === "emailPassagem") return enviar(res, 200, await reenviarPassagem(uid, pedido));
+  if (b.acao === "foto") return enviar(res, 200, await salvarFoto(uid, b.foto));
   if (b.acao === "excluir") return enviar(res, 200, await excluirPedido(uid, pedido));
   if (b.acao === "segundaVia") return enviar(res, 200, await segundaVia(uid, pedido, String(b.parcela || "")));
   if (b.acao === "opcionais") return enviar(res, 200, await editarOpcionais(uid, pedido, b.viajantes));
@@ -43,6 +58,8 @@ export default async function handler(req, res) {
     const d = await db();
     const idx = (await d.ref(`clientesPedidos/${uid}`).get()).val() || {};
     const pedidoId = String(req.query.pedido || "");
+    if (req.query.foto) return enviar(res, 200, await lerFoto(uid));
+    if (pedidoId && req.query.mapa) return enviar(res, 200, await mapaDoPedido(uid, pedidoId));
 
     if (!pedidoId) {
       const lista = [];
@@ -81,8 +98,20 @@ export default async function handler(req, res) {
       v.ativo = !!registro;
       v.opcionais = Object.entries(opcionaisAtuais(p, v.vid, registro, ex)).map(([id, o]) => ({ id, titulo: o.titulo || "", valorCent: Math.max(0, R.centavos(o.valor)) }));
     }
+    // poltrona como está no mapa agora (a agência pode ter trocado alguém de lugar)
+    const mapa = (await d.ref(`poltronas/${ref.own}/${ref.exId}`).get()).val() || {};
+    const veics = R.veiculosDe(ex).map(([id]) => id);
+    for (const v of r.viajantes) {
+      v.poltrona = null; v.veiculo = null;
+      for (const [vk, lugares] of Object.entries(mapa)) {
+        for (const [n, id] of Object.entries(lugares || {})) if (id === v.vid) { v.poltrona = Number(n); v.veiculo = veics.length > 1 ? veics.indexOf(vk) + 1 : null; }
+      }
+    }
+    // a passagem depende do status gravado pelo webhook (é ele que registra os pagamentos de cada viajante)
     const acoes = acoesDoPedido({ ...p, status: r.status, recebidoCent: r.recebidoCent }, ex);
+    acoes.passagem = p.status === "pago";
+    const em = p.emailPassagem?.em ? { em: p.emailPassagem.em, para: p.emailPassagem.para || "" } : null;
     enviar(res, 200, { hoje: R.hojeBR(), ...r, motivo: p.motivo || "", parcelasLista: parcelas, pagoCent, abertoCent, fonte,
-      acoes, opcionaisExcursao: acoes.editar ? R.opcionaisDe(ex) : [] });
+      acoes, opcionaisExcursao: acoes.editar ? R.opcionaisDe(ex) : [], emailPassagem: em });
   } catch (e) { tratarErro(res, e); }
 }

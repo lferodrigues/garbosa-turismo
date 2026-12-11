@@ -10,7 +10,7 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Poppins:wght@300;400;500;600;700;800&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.7.2/css/all.min.css">
-<link rel="stylesheet" href="css/sistema.css?v=53">
+<link rel="stylesheet" href="css/sistema.css?v=54">
 </head>
 <body>
 
@@ -89,6 +89,7 @@
         <input type="password" id="loginSenha" required autocomplete="current-password" minlength="6" placeholder="Senha" aria-label="Senha">
         <button type="button" class="olho" data-olho="loginSenha" aria-label="Mostrar senha"><i class="fa-regular fa-eye"></i></button></label>
       <button type="button" id="btnEsqueci" class="auth-link auth-esqueci">Esqueci minha senha</button>
+      <div id="roboEntrar"></div>
       <button type="submit" class="auth-btn">Entrar</button>
       <div class="auth-sep"></div>
       <p class="auth-mini">Ou continue com</p>
@@ -118,6 +119,7 @@
         <label class="tipo-op"><input type="radio" name="cadTipo" value="agencia" checked><span><i class="fa-solid fa-route"></i> Agência de turismo</span></label>
         <label class="tipo-op"><input type="radio" name="cadTipo" value="transportadora"><span><i class="fa-solid fa-bus"></i> Transporte / Fretamento</span></label>
       </fieldset>
+      <div id="roboCadastrar"></div>
       <button type="submit" class="auth-btn">Criar conta</button>
       <p class="auth-mini">Já tem conta? <a class="auth-link" href="#/login">Entrar</a></p>
       <p class="auth-termos">Ao se cadastrar você concorda com nossos <a href="../contrato.html" target="_blank" rel="noopener">Termos e Condições</a></p>
@@ -223,6 +225,6 @@
 
 <div id="toasts" class="toasts"></div>
 
-<script type="module" src="js/app.js?v=66"></script>
+<script type="module" src="js/app.js?v=67"></script>
 </body>
 </html>

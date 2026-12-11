@@ -136,7 +136,7 @@ export default async function handler(req, res) {
       totalCent: conta.totalCent, descontoCent: conta.descontoCent, recebidoCent: 0,
       cupom: cupom?.ok && conta.comCupom ? cupom.codigo : null, cupomPessoas: conta.comCupom,
       titular: { nome: titular.nome, cpf: titular.cpf, email: titular.email, whatsapp: titular.whatsapp },
-      viajantes: viajantesPed,
+      viajantes: viajantesPed, veiculoLink: vLink || null,
       dados: pessoas.map(({ infantil, extraCent, opcionaisCent, ...p }, i) => ({ ...p, vid: vids[i] }))
     };
     upd[`pedidos/${own}/${exId}/${pedidoId}`] = pedido;

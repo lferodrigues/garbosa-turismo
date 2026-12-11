@@ -61,6 +61,21 @@ function bilhete(ex, mapa, vid, v, token) {
   };
 }
 
+/** Monta a resposta da passagem (agência, excursão e um bilhete por viajante liberado) */
+async function montar(d, own, exId, ex, vias, ids) {
+  const mapaV = Object.fromEntries(vias), liberadas = R.passagensLiberadas(vias);
+  const mapa = (await d.ref(`poltronas/${own}/${exId}`).get()).val() || {};
+  const perfil = (await d.ref(`usuarios/${own}`).get()).val() || {};
+  const pub = (await d.ref(`inscricoes/${exId}`).get()).val() || {};
+  const passagens = [];
+  for (const id of ids.filter((x) => liberadas.has(x))) passagens.push(bilhete(ex, mapa, id, mapaV[id], await tokenDe(d, own, exId, id, mapaV[id])));
+  return {
+    agencia: { nome: pub.agencia || perfil.empresa || "Garbosa Turismo", cnpj: cnpjDe(perfil.documento), whatsapp: perfil.whatsapp || "" },
+    excursao: { destino: ex.destino || "Excursão", dataSaida: ex.dataSaida || "", dataRetorno: ex.dataRetorno || "", horaRetorno: ex.horaRetorno || "", outrasSaidas: R.saidasDe(ex).map(R.textoSaida) },
+    passagens, pendentes: ids.filter((x) => !liberadas.has(x)).map((x) => mapaV[x].nome)
+  };
+}
+
 export async function passagensDoToken(token) {
   if (!TOKEN.test(token || "")) throw new ErroUsuario("Link da passagem inválido.", 404);
   const d = await db();
@@ -70,19 +85,25 @@ export async function passagensDoToken(token) {
   const vias = await lista(d, own, exId), ex = (await d.ref(`excursoes/${own}/${exId}`).get()).val();
   const mapaV = Object.fromEntries(vias);
   if (!ex || !mapaV[vid]) throw new ErroUsuario("Passagem não encontrada. Fale com a agência.", 404);
-  const liberadas = R.passagensLiberadas(vias);
-  if (!liberadas.has(vid)) throw new ErroUsuario("A passagem é liberada depois do primeiro pagamento. Fale com a agência.", 403);
+  if (!R.passagensLiberadas(vias).has(vid)) throw new ErroUsuario("A passagem é liberada depois do primeiro pagamento. Fale com a agência.", 403);
+  return montar(d, own, exId, ex, vias, idsDoLink(vias, vid));
+}
 
-  const mapa = (await d.ref(`poltronas/${own}/${exId}`).get()).val() || {};
-  const perfil = (await d.ref(`usuarios/${own}`).get()).val() || {};
-  const pub = (await d.ref(`inscricoes/${exId}`).get()).val() || {};
-  const ids = idsDoLink(vias, vid), passagens = [];
-  for (const id of ids.filter((x) => liberadas.has(x))) passagens.push(bilhete(ex, mapa, id, mapaV[id], await tokenDe(d, own, exId, id, mapaV[id])));
-  return {
-    agencia: { nome: pub.agencia || perfil.empresa || "Garbosa Turismo", cnpj: cnpjDe(perfil.documento), whatsapp: perfil.whatsapp || "" },
-    excursao: { destino: ex.destino || "Excursão", dataSaida: ex.dataSaida || "", dataRetorno: ex.dataRetorno || "", horaRetorno: ex.horaRetorno || "", outrasSaidas: R.saidasDe(ex).map(R.textoSaida) },
-    passagens, pendentes: ids.filter((x) => !liberadas.has(x)).map((x) => mapaV[x].nome)
-  };
+/**
+ * Passagens de uma compra online (todos os viajantes do pedido que a agência não tirou da lista).
+ * Devolve também o link do titular (abre a família inteira) para o e-mail e a Área do cliente.
+ */
+export async function passagensDoPedido({ own, exId, ped }) {
+  const d = await db();
+  const vias = await lista(d, own, exId), ex = (await d.ref(`excursoes/${own}/${exId}`).get()).val();
+  if (!ex) throw new ErroUsuario("Excursão não encontrada.", 404);
+  const mapaV = Object.fromEntries(vias);
+  const doPedido = Object.keys(ped.viajantes || {}).filter((vid) => mapaV[vid]);
+  if (!doPedido.length) throw new ErroUsuario("Os viajantes desta compra não estão mais na lista da agência. Fale com a agência.", 404);
+  const ids = R.agruparViajantes(vias.filter(([id]) => doPedido.includes(id))).map(([id]) => id);
+  const dados = await montar(d, own, exId, ex, vias, ids);
+  const titular = dados.passagens.find((t) => t.nome === ped.titular?.nome) || dados.passagens[0];
+  return { ...dados, url: titular ? urlPassagem(titular.token) : "" };
 }
 
 /** Link que o sistema manda pelo WhatsApp */
