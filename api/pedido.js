@@ -100,7 +100,7 @@ export default async function handler(req, res) {
     if (!(forma in R.FORMAS) || !opcoes[forma]) throw new ErroUsuario("Escolha uma forma de pagamento disponível.", 400, { etapa: "pagamento" });
     if (parcelas > opcoes[forma]) throw new ErroUsuario(`Para esta compra, ${R.FORMAS[forma]} aceita no máximo ${opcoes[forma]}x.`, 400, { etapa: "pagamento" });
     const hoje = R.hojeBR();
-    const vencimento = forma === "BOLETO" ? opcoes.primeiroVencimento : R.somarDias(hoje, 1);
+    const vencimento = R.vencimentoCompra(forma, opcoes, ex.dataSaida, hoje);   // Pix: 6 dias antes da saída
 
     /* ---- reservas (cupom → poltronas → cadastro) ---- */
     const pedidoId = d.ref(`pedidos/${own}/${exId}`).push().key;

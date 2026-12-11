@@ -1,8 +1,8 @@
 // Página pública: escolher a poltrona sem pagamento e sem login
-import * as R from "./venda-regras.js?v=23";
+import * as R from "./venda-regras.js?v=31";
 import { htmlOnibus, htmlSaidasTopo, htmlEmbarquesTopo, avisoEmbarque, etiquetaEmbarque } from "./mapa-onibus.js?v=4";
 import { htmlOpcionais, ligarOpcionais, resumoOpcionais } from "./opcionais-ui.js?v=1";
-import { montarVitrine } from "./vitrine.js?v=10";
+import { montarVitrine } from "./vitrine.js?v=11";
 import { mostrarMoldura } from "./moldura.js?v=1";
 import { apiCertidao, htmlFoto, ligarFoto } from "./certidao-foto.js?v=2";
 

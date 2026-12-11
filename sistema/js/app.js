@@ -2,10 +2,10 @@ import { auth, db, ADMIN_EMAIL, authSecundario } from "./firebase.js?v=8";
 import { baixarXLSX, baixarPDF, baixarPDFPoltronas, carregarXLSX, nomeArquivo } from "./exportar.js?v=11";
 import { baixarDOCXPoltronas } from "./docx.js?v=1";
 import { apiCertidao, htmlFoto, ligarFoto } from "./certidao-foto.js?v=2";
-import * as R from "./venda-regras.js?v=30";
-import { criarConferencia } from "./embarque.js?v=2";
+import * as R from "./venda-regras.js?v=31";
+import { criarConferencia } from "./embarque.js?v=3";
 import { htmlOnibus } from "./mapa-onibus.js?v=3";
-import { montarVitrine, AVISO_VEICULOS, CATEGORIAS_VEICULO, ITENS_VEICULO } from "./vitrine.js?v=10";
+import { montarVitrine, AVISO_VEICULOS, CATEGORIAS_VEICULO, ITENS_VEICULO } from "./vitrine.js?v=11";
 import { mostrarMoldura, tirarMoldura } from "./moldura.js?v=1";
 import {
   onAuthStateChanged, signOut, signInWithEmailAndPassword, createUserWithEmailAndPassword,

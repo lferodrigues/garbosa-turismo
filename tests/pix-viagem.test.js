@@ -134,3 +134,12 @@ test("Asaas sem chave Pix: avisa em vez de mostrar QR Code vazio", async () => {
   assert.equal(r.statusCode, 502);
   assert.match(r.body.erro, /chave Pix/);
 });
+
+test("compra online: o Pix vence 6 dias antes da saída; boleto na data da agência; cartão amanhã", () => {
+  const op = { primeiroVencimento: "2027-01-20" };
+  assert.equal(R.vencimentoCompra("PIX", op, "2027-03-06", "2026-12-11"), "2027-02-28");
+  assert.equal(R.vencimentoCompra("PIX", op, "2026-12-14", "2026-12-11"), "2026-12-11");   // faltam menos de 6 dias: hoje
+  assert.equal(R.vencimentoCompra("PIX", op, "", "2026-12-11"), "2026-12-12");             // sem data de saída: amanhã
+  assert.equal(R.vencimentoCompra("BOLETO", op, "2027-03-06", "2026-12-11"), "2027-01-20");
+  assert.equal(R.vencimentoCompra("CREDIT_CARD", op, "2027-03-06", "2026-12-11"), "2026-12-12");
+});

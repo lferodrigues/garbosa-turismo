@@ -1,5 +1,5 @@
 // Vitrine dos links de poltrona e de compra: fotos do local, resumo da viagem, fotos dos veículos e botão para seguir (escolher poltrona ou comprar).
-import * as R from "./venda-regras.js?v=23";
+import * as R from "./venda-regras.js?v=31";
 
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 export const AVISO_VEICULOS = "Os veículos podem mudar de acordo com a disponibilidade ou quantidade de passageiros.";

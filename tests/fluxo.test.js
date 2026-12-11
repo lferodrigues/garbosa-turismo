@@ -133,6 +133,7 @@ test("criança de colo não ocupa poltrona e paga o valor de colo", async () => 
   const pg = chamadas.find((c) => c.url.endsWith("/payments"));
   assert.equal(pg.corpo.billingType, "PIX");
   assert.equal(pg.corpo.value, (valorCheio + 5000) / 100);
+  assert.equal(pg.corpo.dueDate, somarDias(SAIDA, -6));   // Pix vence 6 dias antes da saída
 });
 
 test("mesmo CPF com compra aguardando pagamento devolve o link pendente", async () => {

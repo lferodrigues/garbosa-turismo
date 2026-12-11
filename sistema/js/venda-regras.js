@@ -342,6 +342,18 @@ export function vencimentoPixViagem(dataSaida, hoje = hojeBR()) {
   return alvo < hoje ? { vencimento: hoje, alvo, ajustado: true } : { vencimento: alvo, alvo, ajustado: false };
 }
 
+/**
+ * Vencimento da cobrança da compra online:
+ * - boleto: 1ª parcela na data escolhida pela agência (primeiroVencimento);
+ * - Pix: 6 dias antes da saída (hoje, se faltar menos; amanhã, se a excursão não tiver data);
+ * - cartão: amanhã.
+ */
+export function vencimentoCompra(forma, opcoes, dataSaida, hoje = hojeBR()) {
+  if (forma === "BOLETO") return opcoes?.primeiroVencimento || primeiroVencimento(null, hoje);
+  if (forma === "PIX") return vencimentoPixViagem(dataSaida, hoje)?.vencimento || somarDias(hoje, 1);
+  return somarDias(hoje, 1);
+}
+
 /** Quantos guias já estão sentados num veículo (mapa { poltrona: vid }), sem contar o viajante "exceto" */
 export function guiasNoVeiculo(mapaVeiculo, viajantes, exceto = null) {
   return new Set(Object.values(mapaVeiculo || {}).filter((vid) => vid && vid !== exceto && viajantes?.[vid]?.guia === true)).size;

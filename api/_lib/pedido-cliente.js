@@ -241,7 +241,7 @@ async function alterarOpcionais(info, ex, escolhas, { agencia, quem }) {
     if (refazer) {
       const forma = ped.forma;
       const parcelas = Math.min(Math.max(1, ped.parcelas || 1), refazer[forma]);
-      const vencimento = forma === "BOLETO" ? refazer.primeiroVencimento : R.somarDias(hoje, 1);
+      const vencimento = R.vencimentoCompra(forma, refazer, ex.dataSaida || ped.excursao?.dataSaida, hoje);
       const pg = await criarCobranca({
         customer: ped.asaas.customer, billingType: forma, dueDate: vencimento, externalReference: pedidoId,
         description: `${ex.destino || ped.excursao?.destino || "Excursão"} — saída ${R.fData(ex.dataSaida)}${ped.excursao?.agencia ? ` · ${ped.excursao.agencia}` : ""} · ${Object.keys(ped.viajantes || {}).length} viajante(s): ${nomes}${ped.cupom ? ` · cupom ${ped.cupom}` : ""} · alterada`.slice(0, 480),

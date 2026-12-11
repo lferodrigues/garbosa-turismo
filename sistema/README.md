@@ -135,7 +135,8 @@ notificacoes/{uid}/{id}            avisos do sino
    → escolhe **cartão em até Nx**, **Pix à vista** ou **boleto em até Nx** → é levado à página de pagamento do Asaas.
 5. As poltronas ficam reservadas na hora e os viajantes entram na lista (selo *online*). Os pagamentos chegam pelo webhook
    e entram sozinhos no **Financeiro** de cada viajante.
-6. **Pix ou cartão não pagos até o dia seguinte**: o pedido expira, a cobrança é cancelada e as poltronas são liberadas.
+6. **Pix**: vence **6 dias antes da saída** (`R.vencimentoCompra`; faltando menos de 6 dias, vence no dia da compra). **Cartão**: vence no dia seguinte.
+   Pix ou cartão não pagos até o vencimento: o pedido expira, a cobrança é cancelada e as poltronas são liberadas.
    **Boleto vencido**: a agência é avisada e pode cobrar pelo WhatsApp ou cancelar o pedido no painel.
 
 7. **WhatsApp e lembretes**: antes de criar a cobrança, o sistema configura as notificações do cliente no Asaas

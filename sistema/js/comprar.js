@@ -1,8 +1,8 @@
 // Página pública de compra: viajantes → poltronas → pagamento no Asaas
-import * as R from "./venda-regras.js?v=23";
+import * as R from "./venda-regras.js?v=31";
 import { htmlOnibus, htmlSaidasTopo, htmlEmbarquesTopo, avisoEmbarque, etiquetaEmbarque } from "./mapa-onibus.js?v=4";
 import { htmlOpcionais, ligarOpcionais, resumoOpcionais } from "./opcionais-ui.js?v=1";
-import { montarVitrine } from "./vitrine.js?v=10";
+import { montarVitrine } from "./vitrine.js?v=11";
 import { mostrarMoldura } from "./moldura.js?v=1";
 import { aoMudarSessao, telaAcesso, formPerfil, lerPerfil, salvarPerfil, paraPerfil, sair, api as apiConta } from "./conta-viajante.js?v=16";
 
@@ -530,7 +530,7 @@ function renderPagamento() {
       ${op.CREDIT_CARD > 1 ? sel("CREDIT_CARD", op.CREDIT_CARD) : ""}</span></label>`;
   const pix = `<label class="cp-op ${S.forma === "PIX" ? "sel" : ""}"><input type="radio" name="forma" value="PIX" ${S.forma === "PIX" ? "checked" : ""}>
       <span class="cp-op-ic"><i class="fa-brands fa-pix"></i></span>
-      <span class="cp-op-txt"><strong>Pix · pagamento integral</strong><small>${R.brl(total)} — pague até ${R.fData(R.somarDias(EX.hoje, 1))} ou as poltronas são liberadas.</small></span></label>`;
+      <span class="cp-op-txt"><strong>Pix · pagamento integral</strong><small>${R.brl(total)} — pague até ${R.fData(R.vencimentoCompra("PIX", op, EX.dataSaida, EX.hoje))} ou as poltronas são liberadas.</small></span></label>`;
   const boleto = op.BOLETO ? `<label class="cp-op ${S.forma === "BOLETO" ? "sel" : ""}"><input type="radio" name="forma" value="BOLETO" ${S.forma === "BOLETO" ? "checked" : ""}>
       <span class="cp-op-ic"><i class="fa-solid fa-barcode"></i></span>
       <span class="cp-op-txt"><strong>Boleto${op.BOLETO > 1 ? " parcelado" : ""}</strong><small>${op.BOLETO > 1 ? `Em até ${op.BOLETO}x, uma por mês. Vencimentos: <span data-datas>${datas(S.parcelas.BOLETO || 1)}</span>` : `Vence em ${R.fData(op.primeiroVencimento)}.`}</small>
