@@ -329,6 +329,19 @@ export function opcoesPagamento(venda, dataSaida, totalCent, hoje = hojeBR()) {
   return { PIX: 1, CREDIT_CARD: cartao, BOLETO: boleto, primeiroVencimento: venc };
 }
 
+/** Pix gerado no Financeiro Asaas: vence sempre DIAS_PIX_VIAGEM dias antes da saída */
+export const DIAS_PIX_VIAGEM = 6;
+/**
+ * Vencimento do Pix do Financeiro Asaas: data de saída − 6 dias.
+ * Se essa data já passou (faltam menos de 6 dias), vence hoje (o Asaas não aceita vencimento no passado): ajustado = true.
+ * Viagem que já saiu (ou sem data): null.
+ */
+export function vencimentoPixViagem(dataSaida, hoje = hojeBR()) {
+  if (!isoValida(dataSaida) || dataSaida < hoje) return null;
+  const alvo = somarDias(dataSaida, -DIAS_PIX_VIAGEM);
+  return alvo < hoje ? { vencimento: hoje, alvo, ajustado: true } : { vencimento: alvo, alvo, ajustado: false };
+}
+
 /** Quantos guias já estão sentados num veículo (mapa { poltrona: vid }), sem contar o viajante "exceto" */
 export function guiasNoVeiculo(mapaVeiculo, viajantes, exceto = null) {
   return new Set(Object.values(mapaVeiculo || {}).filter((vid) => vid && vid !== exceto && viajantes?.[vid]?.guia === true)).size;

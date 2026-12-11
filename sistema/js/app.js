@@ -2,8 +2,8 @@ import { auth, db, ADMIN_EMAIL, authSecundario } from "./firebase.js?v=8";
 import { baixarXLSX, baixarPDF, baixarPDFPoltronas, carregarXLSX, nomeArquivo } from "./exportar.js?v=11";
 import { baixarDOCXPoltronas } from "./docx.js?v=1";
 import { apiCertidao, htmlFoto, ligarFoto } from "./certidao-foto.js?v=2";
-import * as R from "./venda-regras.js?v=29";
-import { criarConferencia } from "./embarque.js?v=1";
+import * as R from "./venda-regras.js?v=30";
+import { criarConferencia } from "./embarque.js?v=2";
 import { htmlOnibus } from "./mapa-onibus.js?v=3";
 import { montarVitrine, AVISO_VEICULOS, CATEGORIAS_VEICULO, ITENS_VEICULO } from "./vitrine.js?v=10";
 import { mostrarMoldura, tirarMoldura } from "./moldura.js?v=1";
@@ -3332,7 +3332,7 @@ function viewAsaas() {
         <td><span class="pill ${SIT_ASAAS[c.situacao]?.[1] || ""}">${esc(sitTxt(c))}</span></td>
         <td>${fData(c.vencimento)}</td><td>${c.pagaEm ? fData(c.pagaEm) : "—"}</td>
         <td class="money">${brlC(c.valorCent)}</td><td>${brlC(c.liquidoCent)}</td>
-        <td class="acoes">${/^https:\/\//.test(c.link) ? `<a class="ic" style="display:inline-grid;place-items:center" target="_blank" rel="noopener" href="${esc(c.link)}" title="Abrir cobrança no Asaas"><i class="fa-solid fa-file-invoice-dollar"></i></a>` : ""}</td>
+        <td class="acoes">${podePixAsaas(c) ? `<button type="button" class="ic" style="color:#1d9a55" data-asaas-pix="${esc(c.id)}" title="Gerar QR Code do Pix (vence ${R.DIAS_PIX_VIAGEM} dias antes da saída)"><i class="fa-solid fa-qrcode"></i></button>` : ""}${/^https:\/\//.test(c.link) ? `<a class="ic" style="display:inline-grid;place-items:center" target="_blank" rel="noopener" href="${esc(c.link)}" title="Abrir cobrança no Asaas"><i class="fa-solid fa-file-invoice-dollar"></i></a>` : ""}</td>
       </tr>`).join("")}</tbody></table></div>
       ${lista.length > ASAAS_MAX_LINHAS ? `<p class="muted" style="padding:8px 18px 0">Mostrando ${ASAAS_MAX_LINHAS} de ${lista.length} cobranças. Use os filtros para achar as outras; XLSX e PDF trazem todas.</p>` : ""}`
     : `<div class="empty"><i class="fa-solid fa-building-columns"></i><p>Nenhuma cobrança nesta situação.</p></div>`}
@@ -3340,12 +3340,72 @@ function viewAsaas() {
   </section>`;
   atualizar();
   $$("[data-asaas-sit]").forEach((b) => b.addEventListener("click", () => { ASAAS.situacao = b.dataset.asaasSit; render(); }));
+  $$("[data-asaas-pix]").forEach((b) => b.addEventListener("click", () => gerarPixAsaas(r.cobrancas.find((c) => c.id === b.dataset.asaasPix))));
   $("#asaasEx").onchange = (e) => { ASAAS.ex = e.target.value; render(); };
   $("#asaasMes").onchange = (e) => { ASAAS.mes = e.target.value; render(); };
   $("#asaasBusca").addEventListener("input", (e) => {
     ASAAS.busca = e.target.value; const pos = e.target.selectionStart; render();
     const b = $("#asaasBusca"); b.focus(); b.setSelectionRange(pos, pos);
   });
+}
+
+/* Pix do Financeiro Asaas: QR Code + copia e cola, com o vencimento sempre R.DIAS_PIX_VIAGEM dias antes da saída */
+const podePixAsaas = (c) => !!c.pedido && ["aberta", "vencida"].includes(c.situacao) && !(c.forma === "Cartão de crédito" && c.parcelado)
+  && (!c.saida || c.saida >= R.hojeBR());
+let pixAsaasAtual = null;
+async function gerarPixAsaas(c) {
+  if (!c) return;
+  const marca = pixAsaasAtual = {};
+  abrirModal(`Pix · ${c.nome}`, `<div class="empty"><i class="fa-solid fa-spinner fa-spin"></i><p>Gerando o Pix no Asaas…</p></div>`, [{ html: "Fechar", acao: fecharModal }], true);
+  const aberto = () => pixAsaasAtual === marca && !$("#modalBackdrop").classList.contains("hidden");
+  let r;
+  try {
+    const resp = await fetch("/api/asaas-whatsapp", { method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${await auth.currentUser.getIdToken()}` },
+      body: JSON.stringify({ pedido: c.pedido, acao: "pix", pagamento: c.id }) });
+    r = await resp.json().catch(() => ({}));
+    if (!resp.ok) throw new Error(r.erro || `Erro ${resp.status} ao gerar o Pix.`);
+  } catch (err) {
+    if (aberto()) $("#modalBody").innerHTML = `<div class="alerta" style="margin:0"><i class="fa-solid fa-triangle-exclamation"></i> ${esc(err.message)}</div>`;
+    return;
+  }
+  // a linha da tabela passa a mostrar o vencimento novo (e "em aberto", se estava vencida)
+  Object.assign(c, { vencimento: r.vencimento, situacao: "aberta", forma: r.forma || c.forma });
+  if (S.view === "asaas") render();
+  if (!aberto()) return;
+
+  const parcela = r.extra ? "opcionais acrescentados" : r.total > 1 ? `parcela ${r.numero}/${r.total}` : "à vista";
+  const avisos = [
+    r.ajustado ? `Faltam menos de ${r.dias} dias para a saída (${fData(r.saida)}): o Pix vence <strong>hoje</strong>.`
+      : `Vencimento: <strong>${r.dias} dias antes da saída</strong> (${fData(r.saida)}).`,
+    r.mudouVencimento ? `O vencimento no Asaas mudou de ${fData(r.vencimentoAntes)} para <strong>${fData(r.vencimento)}</strong>.` : "",
+    r.convertido ? "A cobrança era no cartão de crédito e passou para <strong>Pix</strong>." : "",
+    r.forma === "Boleto" ? "O boleto continua valendo: o cliente paga pelo Pix ou pelo boleto." : ""
+  ].filter(Boolean);
+  const tel = telZap(r.titular?.whatsapp || "");
+  const msg = [`Olá, ${(r.titular?.nome || c.nome).split(" ")[0]}! Segue o Pix da excursão ${r.destino || c.destino} (${brlC(r.valorCent)}, vence em ${fData(r.vencimento)}).`,
+    "Abra o app do seu banco, escolha Pix → Copia e cola e cole o código abaixo:", r.pix.payload].join("\n\n");
+  const campo = (valor, rotulo) => `<div class="mc-copiar"><input type="text" readonly value="${esc(valor)}" aria-label="${esc(rotulo)}">
+    <button type="button" class="btn btn-primary btn-sm" data-copiar><i class="fa-regular fa-copy"></i> Copiar</button></div>`;
+  $("#modalBody").innerHTML = `<div class="mc-via">
+    <div class="mc-via-topo"><strong>${esc(r.destino || c.destino)} · ${esc(parcela)} · ${brlC(r.valorCent)}</strong><small><b>Vence em ${fData(r.vencimento)}</b></small></div>
+    <div class="cp-dica">${avisos.join("<br>")}</div>
+    <div class="mc-via-pix">
+      ${r.pix.imagem ? `<img src="data:image/png;base64,${esc(r.pix.imagem)}" alt="QR Code do Pix">` : ""}
+      <div><h4><i class="fa-brands fa-pix"></i> Pix copia e cola</h4>
+        <p class="cp-dica">O cliente aponta a câmera do app do banco para o QR Code ou cola o código em Pix → Copia e cola.</p>
+        ${campo(r.pix.payload, "Código Pix copia e cola")}</div>
+    </div>
+    <div class="mc-via-links">
+      ${tel.length >= 10 ? `<a class="btn btn-light btn-sm" style="color:#1d9a55" target="_blank" rel="noopener" href="https://wa.me/55${esc(tel)}?text=${encodeURIComponent(msg)}"><i class="fa-brands fa-whatsapp"></i> Enviar no WhatsApp</a>` : ""}
+      ${/^https:\/\//.test(r.link) ? `<a class="btn btn-light btn-sm" target="_blank" rel="noopener" href="${esc(r.link)}"><i class="fa-solid fa-arrow-up-right-from-square"></i> Página de pagamento</a>` : ""}
+    </div>
+  </div>`;
+  $$("#modalBody [data-copiar]").forEach((b) => b.addEventListener("click", async () => {
+    const inp = b.previousElementSibling;
+    try { await navigator.clipboard.writeText(inp.value); } catch { inp.select(); document.execCommand("copy"); }
+    b.innerHTML = `<i class="fa-solid fa-check"></i> Copiado`;
+    setTimeout(() => { b.innerHTML = `<i class="fa-regular fa-copy"></i> Copiar`; }, 2000);
+  }));
 }
 
 /* Galeria: um álbum por excursão, montado com as fotos que ela já usa (folder, local, veículos e adicionais) */

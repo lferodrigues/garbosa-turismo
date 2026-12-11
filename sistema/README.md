@@ -303,6 +303,15 @@ Menu **Operacional → Financeiro Asaas**: só o que está no Asaas, consultado 
 - **Agência:** só as cobranças dos pedidos dela, sem o saldo da conta.
 - API: `GET /api/relatorio-pagamentos?asaas=1` com o token do sistema.
 - Mês: usa a data do pagamento nas cobranças recebidas e o vencimento nas demais.
+- **QR Code do Pix** (botão <i class="fa-solid fa-qrcode"></i> nas cobranças em aberto ou vencidas de compras do sistema): mostra o QR Code e o Pix copia e cola,
+  com botão para copiar e para **enviar no WhatsApp** do titular. O vencimento da cobrança no Asaas passa a ser **sempre 6 dias antes da saída**
+  (`R.DIAS_PIX_VIAGEM`, `vencimentoPixViagem` em `venda-regras.js`); faltando menos de 6 dias, vence hoje; viagem que já saiu não gera Pix.
+  - Boleto continua boleto (o boleto do Asaas também traz o Pix); cobrança vencida volta a ficar em aberto com a data nova.
+  - Cartão à vista vira Pix (no Asaas e no pedido); parcela de cartão parcelado, cobrança paga e compra cancelada/expirada não geram Pix.
+  - Cobranças criadas direto no Asaas ("Fora do sistema") não têm o botão (não há data de viagem).
+  - Pix de compra à vista que não for pago até o vencimento expira como antes: as poltronas são liberadas.
+  - Fica registrado em `pedidos/.../asaas/pix/{paymentId}` = `{ vencimento, antes, em, por }`. Precisa de **chave Pix** cadastrada no Asaas.
+  - API: `POST /api/asaas-whatsapp { pedido, acao: "pix", pagamento }` com o token do sistema (`api/_lib/pix-viagem.js`).
 
 ## Vitrine dos links de poltrona e de compra
 Os links `poltrona.html` e `comprar.html` (inclusive o botão Comprar do site) abrem primeiro uma vitrine; na compra, o botão é **Comprar** e leva ao login e ao pagamento. A reserva (`reservar.html`) não tem vitrine.

@@ -46,6 +46,7 @@ test("admin vê todas as cobranças da conta, o saldo e quem está fora do siste
   assert.deepEqual([p1.nome, p1.destino, p1.situacao, p1.pagaEm, p1.valorCent, p1.liquidoCent], ["Ana Souza", "Aldeia", "paga", "2027-01-05", 10000, 9750]);
   assert.equal(p2.situacao, "vencida");
   assert.deepEqual([p4.nome, p4.destino, p4.exId], ["Carlos Avulso", "", ""]);
+  assert.deepEqual([p2.pedido, p4.pedido], ["pedidoAg1", ""]);   // botão do Pix só para cobranças de compra do sistema
 });
 
 test("agência só vê as cobranças dela e não vê o saldo da conta", async () => {

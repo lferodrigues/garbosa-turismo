@@ -34,7 +34,7 @@ async function financeiroAsaas(u) {
   for (const excursoes of Object.values(arvore)) {
     for (const [exId, lista] of Object.entries(excursoes || {})) {
       for (const [pid, p] of Object.entries(lista || {})) {
-        pedidos.set(pid, { exId, destino: p.excursao?.destino || "", nome: p.titular?.nome || "" });
+        pedidos.set(pid, { exId, destino: p.excursao?.destino || "", saida: p.excursao?.dataSaida || "", nome: p.titular?.nome || "", ativo: !["expirado", "cancelado"].includes(p.status) });
         if (p.asaas?.customer && p.titular?.nome) nomes.set(p.asaas.customer, p.titular.nome);
       }
     }
@@ -66,6 +66,7 @@ async function financeiroAsaas(u) {
       return {
         id: x.id, nome: ped?.nome || nomes.get(x.customer) || "Cliente não identificado", exId: ped?.exId || "", destino: ped?.destino || "",
         codigo: ped ? x.externalReference.slice(-6).toUpperCase() : "", parcela: x.installmentNumber || 1,
+        pedido: ped?.ativo ? x.externalReference : "", saida: ped?.saida || "", parcelado: !!x.installment,   // pedido: só compra ativa (botão do Pix)
         forma: FORMA[x.billingType] || x.billingType || "", situacao: SITUACAO[x.status] || "aberta",
         valorCent: R.centavos(x.value), liquidoCent: R.centavos(x.netValue ?? x.value), vencimento: x.dueDate || "",
         pagaEm: PAGA.has(x.status) ? String(x.paymentDate || x.clientPaymentDate || x.confirmedDate || "").slice(0, 10) : "",

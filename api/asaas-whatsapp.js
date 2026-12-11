@@ -3,11 +3,14 @@
 // (celular cadastrado e quais avisos estão com WhatsApp). Só para a agência dona, colaborador ou admin.
 // POST /api/asaas-whatsapp { pedido, acao: "cobranca" } — boleto ou link da próxima parcela em aberto,
 // para o botão de cobrar no WhatsApp do Financeiro. Fica aqui porque o plano da Vercel já está no limite de 12 funções.
+// POST /api/asaas-whatsapp { pedido, acao: "pix", pagamento } — Financeiro Asaas: QR Code e Pix copia e cola da cobrança,
+// com o vencimento passado para 6 dias antes da saída (api/_lib/pix-viagem.js).
 import { auth, db, ADMIN_EMAIL } from "./_lib/firebase.js";
 import { enviar, lerCorpo, soMetodo, tratarErro, ErroUsuario } from "./_lib/http.js";
 import { ligarWhatsapp, notificacoesCliente } from "./_lib/asaas.js";
 import { lerPedido } from "./_lib/venda.js";
 import { proximaCobranca } from "./_lib/parcelas.js";
+import { pixDaViagem } from "./_lib/pix-viagem.js";
 
 export default async function handler(req, res) {
   if (!soMetodo(req, res, "POST")) return;
@@ -24,6 +27,7 @@ export default async function handler(req, res) {
     const pode = u.uid === info.own || !!ex.colaboradores?.[u.uid] || (u.email || "").toLowerCase() === ADMIN_EMAIL;
     if (!pode) throw new ErroUsuario("Sem permissão para esta excursão.", 403);
     if (corpo.acao === "cobranca") return enviar(res, 200, { cobranca: await proximaCobranca(info.ped) });
+    if (corpo.acao === "pix") return enviar(res, 200, await pixDaViagem(info, ex, String(corpo.pagamento || ""), u.email || u.uid));
     const customer = info.ped.asaas?.customer;
     if (!customer) throw new ErroUsuario("Este pedido não tem cliente no Asaas.", 409);
     const ligar = await ligarWhatsapp(customer);
