@@ -1,5 +1,6 @@
 // E-mail automático da compra quitada, enviado pelo Resend (https://resend.com) com o PDF das passagens anexado.
 // Vercel: RESEND_API_KEY (chave "re_...") e, se quiser outro remetente, RESEND_FROM ("Garbosa Turismo <passagens@garbosaturismo.com.br>").
+// As respostas dos clientes vão para atendimento.garbosaturismo@gmail.com (reply_to; outro endereço: RESEND_REPLY_TO).
 // O domínio do remetente precisa estar verificado no Resend (Domains → Add domain → registros DNS).
 import { db } from "./firebase.js";
 import { ErroUsuario } from "./http.js";
@@ -9,6 +10,9 @@ import { R } from "./venda.js";
 
 const API = "https://api.resend.com/emails";
 const REMETENTE = "Garbosa Turismo <passagens@garbosaturismo.com.br>";
+/** Para onde vão as respostas dos clientes (outro endereço: variável RESEND_REPLY_TO na Vercel) */
+const RESPOSTAS = "atendimento.garbosaturismo@gmail.com";
+const responderPara = () => process.env.RESEND_REPLY_TO || RESPOSTAS;
 const TRAVA_MS = 2 * 60 * 1000;   // dois envios ao mesmo tempo (webhook repetido, botão clicado duas vezes) viram um só
 const siteUrl = () => String(process.env.SITE_URL || "https://garbosaturismo.com.br").replace(/\/+$/, "");
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -29,7 +33,7 @@ export async function enviarEmail({ para, assunto, html, texto, anexos = [], cha
     headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json", ...(chave ? { "Idempotency-Key": chave } : {}) },
     body: JSON.stringify({
       from: process.env.RESEND_FROM || REMETENTE, to: [para], subject: assunto, html, text: texto,
-      ...(process.env.RESEND_REPLY_TO ? { reply_to: process.env.RESEND_REPLY_TO } : {}),
+      reply_to: responderPara(),
       attachments: anexos.map((a) => ({ filename: a.filename, content: a.content.toString("base64") }))
     })
   });
@@ -39,6 +43,31 @@ export async function enviarEmail({ para, assunto, html, texto, anexos = [], cha
     throw new ErroUsuario(`O Resend recusou o e-mail: ${corpo.message || `erro ${r.status}`}`, 502);
   }
   return corpo.id || "";
+}
+
+/**
+ * Vários e-mails numa chamada só (Resend batch, até 100 por vez; sem anexos).
+ * itens = [{ para, assunto, html, texto }] → devolve os ids na mesma ordem.
+ */
+export async function enviarLote(itens, chave) {
+  const key = process.env.RESEND_API_KEY;
+  if (!key) throw new ErroUsuario("RESEND_API_KEY não configurada.", 503, { config: "RESEND_API_KEY" });
+  if (!itens.length) return [];
+  if (itens.length > 100) throw new Error("No máximo 100 e-mails por lote.");
+  const r = await _fetch(`${API}/batch`, {
+    method: "POST",
+    headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json", ...(chave ? { "Idempotency-Key": chave } : {}) },
+    body: JSON.stringify(itens.map((i) => ({
+      from: process.env.RESEND_FROM || REMETENTE, to: [i.para], subject: i.assunto, html: i.html, text: i.texto,
+      reply_to: responderPara()
+    })))
+  });
+  const corpo = await r.json().catch(() => ({}));
+  if (!r.ok) {
+    console.error("RESEND batch:", r.status, JSON.stringify(corpo));
+    throw new ErroUsuario(`O Resend recusou os e-mails: ${corpo.message || `erro ${r.status}`}`, 502);
+  }
+  return (corpo.data || []).map((x) => x?.id || "");
 }
 
 function conteudo(ped, dados, pedidoId) {
@@ -67,7 +96,7 @@ function conteudo(ped, dados, pedidoId) {
       <table role="presentation" style="width:100%;border-collapse:collapse;font-size:14px;margin-bottom:20px">${lista}</table>
       ${dados.url ? `<p style="text-align:center;margin:0 0 10px"><a href="${esc(dados.url)}" style="display:inline-block;background:#2A1F88;color:#fff;text-decoration:none;padding:12px 22px;border-radius:10px;font-weight:bold">Abrir minhas passagens</a></p>` : ""}
       <p style="text-align:center;margin:0 0 18px"><a href="${esc(area)}" style="color:#2A1F88">Área do cliente</a></p>
-      <p style="font-size:12px;color:#888;line-height:1.5;margin:0">Comprovante emitido pela agência. Não é documento fiscal.${dados.agencia.whatsapp ? ` Dúvidas? WhatsApp ${esc(dados.agencia.whatsapp)}.` : ""}</p>
+      <p style="font-size:12px;color:#888;line-height:1.5;margin:0">Comprovante emitido pela agência. Não é documento fiscal. Dúvidas? É só responder este e-mail${dados.agencia.whatsapp ? ` ou chamar no WhatsApp ${esc(dados.agencia.whatsapp)}` : ""}.</p>
     </div>
   </div></body></html>`;
   const texto = [`Olá, ${nome}!`, "", `O pagamento da compra #${codigo} foi concluído. ${qtd > 1 ? "As passagens estão" : "A passagem está"} no PDF anexado.`, "",

@@ -9,6 +9,7 @@ import * as R from "./venda-regras.js?v=32";
 import { iniciarLeitor } from "./leitor-qr.js?v=1";
 import { htmlOnibus } from "./mapa-onibus.js?v=4";
 import { criarRobo } from "./robo.js?v=1";
+import { ligarOlhos } from "./olho-senha.js?v=1";
 
 const $ = (s, el = document) => el.querySelector(s);
 const $$ = (s, el = document) => [...el.querySelectorAll(s)];
@@ -86,6 +87,7 @@ function telaLogin(aviso = "") {
     </form>
     <p class="vf-rodape"><a href="/">garbosaturismo.com.br</a></p>
   </main>`;
+  ligarOlhos($("#fLogin"));
   const robo = criarRobo($("#lRobo"));
   const msg = (t, tipo = "erro") => { $("#lMsg").textContent = t; $("#lMsg").className = `login-msg ${tipo}`; };
   const naoRobo = async () => { msg("Conferindo “Não sou um robô”…", "info"); try { await robo.conferir(); return true; } catch (e) { msg(e.message); return false; } };

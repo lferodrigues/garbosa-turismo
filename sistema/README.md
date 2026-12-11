@@ -260,8 +260,26 @@ asaasEventos/{id}                      eventos do webhook já processados (só s
    |---|---|
    | `RESEND_API_KEY` | a chave `re_...` |
    | `RESEND_FROM` | opcional; padrão `Garbosa Turismo <passagens@garbosaturismo.com.br>` (o domínio precisa estar verificado) |
-   | `RESEND_REPLY_TO` | opcional; e-mail que recebe as respostas dos clientes |
+   | `RESEND_REPLY_TO` | opcional; as respostas dos clientes vão para **atendimento.garbosaturismo@gmail.com** (padrão no código) |
    Depois, *Redeploy*. Sem `RESEND_API_KEY`, nada quebra: só não envia (e o botão de reenviar avisa).
+
+## Lembrete da viagem por e-mail (7 dias antes)
+- Todo dia, por volta das **9h (Brasília)**, a Vercel roda `GET /api/minhas-viagens?cron=lembretes` (`vercel.json` → `crons`, 12:00 UTC;
+  no plano Hobby a hora pode variar em até 59 min). O e-mail vai para **todos os viajantes com poltrona marcada no mapa e e-mail no cadastro**
+  das excursões que saem nos **próximos 7 dias** (`DIAS_ANTES` em `api/_lib/lembretes.js`).
+- Conteúdo: data e hora da saída, **local de embarque** (o embarque próprio do veículo, se houver; senão o local de saída da excursão),
+  outras saídas, retorno, a poltrona de cada um e o que levar: **documento original com foto** (adultos), **certidão de nascimento original**
+  (menores) e, para **menor viajando sem o pai ou a mãe, a declaração de autorização assinada pelos pais com firma reconhecida em cartório**.
+  Se a compra tem menor de idade (pela data de nascimento na data da saída), o e-mail destaca o nome dele.
+- **Um e-mail por endereço**: titular e dependentes com o mesmo e-mail recebem juntos; criança de colo vai no e-mail do responsável.
+  Não entram: viajante sem poltrona no mapa, sem e-mail ou de compra cancelada/expirada.
+- **Uma vez por pessoa e excursão** (`lembretesViagem/{exId}/{hash do e-mail}`, só servidor). Quem entra na lista dentro dos 7 dias recebe
+  no dia seguinte; se o agendamento falhar um dia, o seguinte envia. Excursão que não deve ter lembrete: `excursoes/{uid}/{exId}/lembreteViagem = false`.
+- Envio em lotes de 100 pelo Resend (`POST /emails/batch`); a agência recebe aviso no sininho com a quantidade enviada.
+- **Conferir antes**: o administrador pode chamar `GET /api/minhas-viagens?cron=lembretes&simular=1` com o token do sistema
+  (e `&hoje=AAAA-MM-DD` para ver como fica num dia futuro) — mostra quem receberia, sem enviar.
+- **Vercel**: crie `CRON_SECRET` (uma senha longa inventada, 32+ caracteres) e faça um Redeploy. Sem ela o agendamento é recusado.
+  Usa a mesma `RESEND_API_KEY` do e-mail da passagem.
 
 ## Não sou um robô (Cloudflare Turnstile)
 - Nas telas de acesso da **Área do cliente / compra online** (`conta-viajante.js`) e do **Garbosa System** (Entrar e Criar conta em `index.html`).
@@ -292,6 +310,7 @@ Endereço: **`garbosaturismo.com.br/verificacao`** (vai para `sistema/verificaca
   então aparecem no sistema e na planilha de embarque. Vários celulares podem conferir ao mesmo tempo: tudo se atualiza na hora.
 - Sem sinal: o app abre (se já foi aberto antes com internet) e a baixa feita com o app aberto é enviada quando a conexão voltar.
   A lista de passageiros precisa ter sido carregada com internet.
+- Todas as telas de login (Área do cliente, janela do site, compra e Verificação) têm o **olhinho** para ver a senha digitada (`sistema/js/olho-senha.js`); o Garbosa System já tinha.
 - Arquivos: `sistema/verificacao.html`, `sistema/js/verificacao.js`, `sistema/css/verificacao.css`, `sistema/verificacao.webmanifest`.
 
 ## Site instalável (PWA) e convite para instalar

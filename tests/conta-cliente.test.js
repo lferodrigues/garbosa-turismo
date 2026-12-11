@@ -179,6 +179,7 @@ test("compra quitada: o webhook manda um e-mail pelo Resend com o PDF e a passag
   assert.equal(e.url, "https://api.resend.com/emails");
   assert.equal(e.headers.Authorization, "Bearer re_teste");
   assert.deepEqual(e.corpo.to, ["p0@ex.com"]);
+  assert.equal(e.corpo.reply_to, "atendimento.garbosaturismo@gmail.com");
   assert.match(e.corpo.subject, /Aldeia das Águas/);
   assert.match(e.corpo.html, /Poltrona 3/);
   assert.equal(e.corpo.attachments.length, 1);

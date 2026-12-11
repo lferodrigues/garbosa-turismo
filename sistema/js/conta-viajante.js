@@ -9,6 +9,7 @@ import { getDatabase, ref, get, update } from "https://www.gstatic.com/firebasej
 import { firebaseConfig } from "./firebase.js?v=8";
 import * as R from "./venda-regras.js?v=16";
 import { criarRobo } from "./robo.js?v=1";
+import { ligarOlhos } from "./olho-senha.js?v=1";
 
 const app = initializeApp(firebaseConfig, "viajante");
 export const auth = getAuth(app);
@@ -83,6 +84,7 @@ export function telaAcesso(el, { titulo = "Entre na sua conta", texto = "" } = {
     </div>`;
   let aba = "entrar";
   const msg = (t, tipo = "erro") => { const m = $("[data-msg]", el); if (m) { m.textContent = t; m.className = "login-msg " + tipo; } };
+  ligarOlhos(el);
   const robo = criarRobo($("[data-robo]", el));
   /** "Não sou um robô" antes de cada tentativa: false (com a mensagem na tela) quando não passou */
   const naoRobo = async () => { try { await robo.conferir(); return true; } catch (e) { msg(e.message); return false; } };

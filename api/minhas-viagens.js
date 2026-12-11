@@ -10,6 +10,8 @@
 // POST /api/minhas-viagens { acao: "passagem", pedido }                   → link da passagem (compra quitada)
 // POST /api/minhas-viagens { acao: "emailPassagem", pedido }              → reenvia o e-mail com o PDF da passagem
 // POST /api/minhas-viagens { acao: "foto", foto }                         → grava (data URL) ou apaga (null) a foto de perfil
+// GET /api/minhas-viagens?cron=lembretes  → lembrete da viagem por e-mail 7 dias antes (agendamento da Vercel, com CRON_SECRET;
+//                                            o administrador também pode chamar com o token do sistema; &simular=1 só mostra a lista)
 // POST /api/minhas-viagens { acao: "robo", token }  (sem login)          → confere o "Não sou um robô" (Cloudflare Turnstile)
 //                                                                          das telas de acesso do cliente e do Garbosa System
 // (as ações ficam aqui porque o plano da Vercel já está no limite de 12 funções)
@@ -22,6 +24,25 @@ import { clienteDoToken } from "./_lib/cliente.js";
 import { R, cancelarSeApagadoNoAsaas } from "./_lib/venda.js";
 import { mapaDoPedido, trocarPoltronasCliente, passagemDoCliente, reenviarPassagem, lerFoto, salvarFoto } from "./_lib/conta-cliente.js";
 import { conferirRobo } from "./_lib/turnstile.js";
+import { enviarLembretes } from "./_lib/lembretes.js";
+import { auth, ADMIN_EMAIL } from "./_lib/firebase.js";
+
+/** Agendamento diário (Vercel Cron): Authorization: Bearer CRON_SECRET. O administrador também pode rodar com o token do sistema. */
+async function cronLembretes(req, res) {
+  const token = String(req.headers?.authorization || "").replace(/^Bearer\s+/i, "");
+  const segredo = process.env.CRON_SECRET || "";
+  let pode = !!segredo && token === segredo;
+  if (!pode && token) {
+    const u = await (await auth()).verifyIdToken(token).catch(() => null);
+    pode = (u?.email || "").toLowerCase() === ADMIN_EMAIL;
+  }
+  if (!pode) return enviar(res, 401, { erro: segredo ? "Não autorizado." : "CRON_SECRET não configurada na Vercel." });
+  // &simular=1 só mostra a lista; com &hoje=AAAA-MM-DD dá para ver como fica num dia futuro (só na simulação)
+  const simular = !!req.query.simular, hoje = String(req.query.hoje || "");
+  const r = await enviarLembretes({ simular, ...(simular && /^\d{4}-\d{2}-\d{2}$/.test(hoje) ? { hoje } : {}) });
+  console.log("lembretes:", JSON.stringify({ enviados: r.enviados, jaEnviados: r.jaEnviados, erros: r.erros?.length || 0 }));
+  return enviar(res, 200, r);
+}
 
 function resumo(pedidoId, p) {
   const ex = p.excursao || {};
@@ -54,6 +75,7 @@ export default async function handler(req, res) {
   if (!soMetodo(req, res, "GET", "POST")) return;
   try {
     if (req.method === "POST") return await acao(req, res);
+    if (req.query.cron === "lembretes") return await cronLembretes(req, res);
     const { uid } = await clienteDoToken(req, { exigirPerfil: false });
     const d = await db();
     const idx = (await d.ref(`clientesPedidos/${uid}`).get()).val() || {};

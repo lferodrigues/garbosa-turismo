@@ -3,7 +3,7 @@ import * as R from "./venda-regras.js?v=21";
 import { mostrarMoldura } from "./moldura.js?v=1";
 import { htmlOnibus, avisoEmbarque, etiquetaEmbarque } from "./mapa-onibus.js?v=4";
 import { convidarQuandoPuder } from "./instalar.js?v=1";
-import { aoMudarSessao, telaAcesso, formPerfil, lerPerfil, salvarPerfil, sair, api, esc } from "./conta-viajante.js?v=17";
+import { aoMudarSessao, telaAcesso, formPerfil, lerPerfil, salvarPerfil, sair, api, esc } from "./conta-viajante.js?v=18";
 
 const $ = (s, el = document) => el.querySelector(s);
 const $$ = (s, el = document) => [...el.querySelectorAll(s)];
